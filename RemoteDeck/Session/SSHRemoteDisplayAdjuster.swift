@@ -63,7 +63,7 @@ final class SSHRemoteDisplayAdjuster: RemoteDisplayAdjusting {
             // An adaptation not restored yet: this machine's (a crash, a reconnect), or another Library
             // entry's for the same display, which is lowered already.
             let pending = ledger.entry(for: machineID)
-                ?? ledger.entry(forDisplay: entry.displayKey, excluding: machineID)?.entry
+                ?? ledger.entry(forDisplay: screenID, excluding: machineID)?.entry
             guard let pick = RemoteResolution.choose(modes: main.modes, current: current, viewport: viewport) else {
                 // Already the best fit. A mode left by an adaptation not restored yet is still this
                 // window's to restore.
@@ -100,15 +100,15 @@ final class SSHRemoteDisplayAdjuster: RemoteDisplayAdjusting {
             let after = try await Self.run(command, on: runner, ssh: ssh)
             let screens = DisplayPlacerList.parse(after)
             guard !screens.isEmpty else { throw .displayDidNotWake }
+            // Not connected now (a KVM, a monitor off, a lid closed): it may come back still lowered,
+            // so the entry stays (`RemoteResolutionCoordinator` drops it only after days of this).
             guard let screen = screens.first(where: { $0.persistentID == entry.screenID }) else {
-                // The display is no longer connected: nothing will ever take the original back.
-                ledger.remove(machineID)
-                return .abandoned(.displayMissing)
+                throw .displayMissing
             }
             guard let now = screen.current else { throw .displayDidNotWake }
             // Applied now, or found already in the original mode: done either way.
             guard now.matches(entry.original) else {
-                guard screen.modes.contains(where: { $0.matches(entry.original) }) else {
+                guard screen.modes.isEmpty || screen.modes.contains(where: { $0.matches(entry.original) }) else {
                     // The display no longer offers that mode (another display on the same port, a
                     // macOS update): retrying cannot help.
                     ledger.remove(machineID)

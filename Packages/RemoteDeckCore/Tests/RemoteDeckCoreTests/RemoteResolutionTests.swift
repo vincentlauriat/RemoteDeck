@@ -238,7 +238,7 @@ struct DisplayPlacerScriptTests {
     @Test func posixCommandDeliversTheScriptUnchangedToEveryLoginShell() throws {
         let mode = DisplayMode(width: 1280, height: 800, hz: 60, colorDepth: 8)
         let scripts = [DisplayPlacerScript.probe, try #require(DisplayPlacerScript.apply(screenID: id, mode: mode)),
-                       #"printf '%s\n' "a'b" 'c"d' '$HOME' "x;y" '$(echo pwned)' '\'"#]
+                       #"printf '%s\n' "a'b" 'c"d' '$HOME' "x;y" '$(echo pwned)' 'a\nb'"#]
         for script in scripts {
             let command = try #require(DisplayPlacerScript.posixCommand(script))
             #expect(command.hasPrefix("/bin/sh -c '"))
@@ -262,6 +262,12 @@ struct DisplayPlacerScriptTests {
     @Test func posixCommandRefusesWhatACShellWouldMangle() {
         #expect(DisplayPlacerScript.posixCommand("echo a!b") == nil)
         #expect(DisplayPlacerScript.posixCommand("echo a\necho b") == nil)
+        // fish reads `\\` and `\'` between single quotes as escapes.
+        for script in [#"echo '\\'"#, #"echo \'a'"#, #"echo a\"#] {
+            #expect(DisplayPlacerScript.posixCommand(script) == nil, "\(script)")
+        }
+        // A lone `\n` (printf's) is literal in every shell.
+        #expect(DisplayPlacerScript.posixCommand(#"printf '%s\n' x"#) != nil)
     }
 
     private func run(_ executable: String, _ arguments: [String]) throws -> String {

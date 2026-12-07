@@ -165,3 +165,11 @@ scripted output and exit status).
 - The 20 s budget starts when the job starts (not while it waits behind the same Mac's previous job); cancellation (sleep, close) is not a timeout; a late result still updates the open session (badge, notice).
 - Every script runs as `/bin/sh -c '<script>'` (single quotes escaped), so a non-POSIX login shell works; scripts never contain `!` (tcsh history expansion) or a newline. Command timeout 25 s.
 - `SessionRecord.connectMillis` excludes the adaptation time.
+
+### Re-review changes (2026-12-07)
+
+- The physical display is matched on its persistent screen id alone (a UUID), so two Library entries reaching the same Mac by different host names share one original. Jobs stay serialized per SSH endpoint. This supersedes `host:port/screenID` above.
+- Each session window holds the display with its own token (`ResolutionHold`), taken when its adaptation succeeds. At close, its release is queued in `beginClose`, before a window reopened at once can queue its adapt. The release gives back only that window's token. If another window of the same machine, or another entry for the same display, still holds the display, the release does not restore it. The restore no longer waits for the RFB teardown.
+- A display that is missing from the list is `.failed(.displayMissing)` and kept, because it may come back still lowered. An original no longer offered abandons the entry only if the screen lists modes.
+- Only lasting failures count toward dropping an entry: SSH machine missing, `displayplacer` not installed, host key not trusted, credentials unavailable or authentication failed, refused, display missing. Unreachable, timeouts, closed connections and a display that did not wake never count. An entry is dropped once it has 5 counted failures **and** the first one is at least 7 days old.
+- Scripts also never contain `\\`, `\'` or a trailing `\` (fish reads escapes between single quotes).

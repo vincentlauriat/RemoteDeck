@@ -28,6 +28,17 @@ enum RemoteResolutionFailure: Error, Equatable, Sendable {
     enum SSHReason: Equatable, Sendable {
         case unreachable, timedOut, authFailed, credentialsUnavailable, connectionClosed, other
     }
+
+    /// A failure that will not go away on its own (the SSH machine deleted, no `displayplacer`,
+    /// credentials or host key to fix, a mode refused with SSH up, the display gone): it counts toward
+    /// dropping a restore. A Mac offline, asleep or slow never does.
+    var isLasting: Bool {
+        switch self {
+        case .sshMachineMissing, .notInstalled, .hostKeyNotTrusted, .refused, .displayMissing: true
+        case .sshFailed(_, let reason): reason == .credentialsUnavailable || reason == .authFailed
+        case .displayDidNotWake, .timedOut: false
+        }
+    }
 }
 
 /// The session's notice line, under the toolbar.
@@ -53,7 +64,7 @@ enum RestoreOutcome: Equatable, Sendable {
     /// The ledger keeps the job: retried at the next launch or the next connect.
     case failed(RemoteResolutionFailure)
     /// The ledger dropped the job: it can never succeed (the display is gone, its mode list no
-    /// longer has the original, or it failed `RemoteResolutionCoordinator.maxRestoreFailures` times).
+    /// longer has the original, or it kept failing for good: `RemoteResolutionCoordinator.shouldDrop`).
     case abandoned(RemoteResolutionFailure)
 }
 
@@ -91,11 +102,13 @@ struct RemoteResolutionLedgerEntry: Codable, Equatable, Sendable {
     /// (option turned off, another SSH machine chosen, machine deleted).
     var sshMachineID: UUID
     /// Where that SSH machine reached the remote Mac when the entry was written (`host` lowercased):
-    /// with `screenID`, the physical display (`displayKey`).
+    /// the jobs of that Mac run one at a time (`endpoint`).
     var sshHost: String
     var sshPort: Int
-    /// Restores that failed so far (`RemoteResolutionCoordinator.maxRestoreFailures`).
+    /// Restores that failed for a lasting reason so far, and when the first of them did
+    /// (`RemoteResolutionCoordinator.shouldDrop`).
     var failures = 0
+    var firstFailureAt: Date?
 
     init(original: DisplayMode, screenID: String, sshMachineID: UUID, sshHost: String, sshPort: Int, failures: Int = 0) {
         self.original = original
@@ -114,12 +127,11 @@ struct RemoteResolutionLedgerEntry: Codable, Equatable, Sendable {
         sshHost = try container.decode(String.self, forKey: .sshHost)
         sshPort = try container.decode(Int.self, forKey: .sshPort)
         failures = try container.decodeIfPresent(Int.self, forKey: .failures) ?? 0
+        firstFailureAt = try container.decodeIfPresent(Date.self, forKey: .firstFailureAt)
     }
 
     /// The remote Mac (`RemoteDisplayAdjusting.endpoint`).
     var endpoint: String { "\(sshHost):\(sshPort)" }
-    /// One physical display: two Library entries for the same Mac share it.
-    var displayKey: String { "\(endpoint)/\(screenID)" }
 }
 
 /// The original modes not restored yet, per Mac machine, on this Mac only (never synced). Written
@@ -139,10 +151,11 @@ protocol RemoteResolutionLedger: AnyObject {
 }
 
 extension RemoteResolutionLedger {
-    /// Another Mac machine's entry for the display `displayKey` (two Library entries, one Mac).
-    func entry(forDisplay displayKey: String, excluding machineID: UUID) -> (machineID: UUID, entry: RemoteResolutionLedgerEntry)? {
+    /// Another Mac machine's entry for the display `screenID` (two Library entries, one Mac, maybe by
+    /// two host names). A persistent screen id is a UUID: it names one physical display.
+    func entry(forDisplay screenID: String, excluding machineID: UUID) -> (machineID: UUID, entry: RemoteResolutionLedgerEntry)? {
         for id in machineIDs where id != machineID {
-            if let entry = entry(for: id), entry.displayKey == displayKey { return (id, entry) }
+            if let entry = entry(for: id), entry.screenID == screenID { return (id, entry) }
         }
         return nil
     }
@@ -153,7 +166,7 @@ extension RemoteResolutionLedger {
     func recordAdaptation(_ entry: RemoteResolutionLedgerEntry, for machineID: UUID) -> RemoteResolutionLedgerEntry {
         if let own = self.entry(for: machineID) { return own }
         var recorded = entry
-        if let other = self.entry(forDisplay: entry.displayKey, excluding: machineID) {
+        if let other = self.entry(forDisplay: entry.screenID, excluding: machineID) {
             recorded.original = other.entry.original
         }
         return record(recorded, for: machineID)
@@ -234,6 +247,14 @@ struct ResolutionAdaptation {
     let job: Task<AdaptOutcome, Never>
 }
 
+/// One session window's claim on a lowered display, taken when an adaptation of that window succeeds
+/// and given back by `release` at its close. Per window, not per machine: a window closed and
+/// reopened at once on the same machine never loses the new window's claim to the old one's release.
+struct ResolutionHold: Hashable, Sendable {
+    let id = UUID()
+    let machineID: UUID
+}
+
 /// Runs the adaptations and restores of every session, one remote job at a time per remote Mac (a
 /// restore at close and the adapt of a reconnect right after never overlap, nor the jobs of two
 /// Library entries for the same Mac), and the restores due at launch and at quit. `SessionManager`
@@ -245,10 +266,15 @@ final class RemoteResolutionCoordinator {
     var adaptBudget: Duration = .seconds(20)
     /// ⌘Q waits at most this long for the restores (design › Goals).
     var quitBudget: Duration = .seconds(5)
-    /// A restore that failed this many times is dropped: an SSH machine gone for good, credentials
-    /// never readable, `displayplacer` uninstalled would otherwise cost an SSH attempt at every launch
-    /// and the quit budget at every ⌘Q.
+    /// A restore is dropped once it failed this many times for a lasting reason
+    /// (`RemoteResolutionFailure.isLasting`) and the first of them is `dropAfter` old: an SSH machine
+    /// gone for good, `displayplacer` uninstalled, a display never plugged back would otherwise cost
+    /// an SSH attempt at every launch and the quit budget at every ⌘Q. A Mac offline, however long,
+    /// never loses its original.
     static let maxRestoreFailures = 5
+    static let dropAfter: TimeInterval = 7 * 24 * 3600
+    /// The date of a failure (a fixed one in the tests).
+    var now: @MainActor () -> Date = { Date() }
 
     let adjuster: any RemoteDisplayAdjusting
     let ledger: any RemoteResolutionLedger
@@ -260,8 +286,8 @@ final class RemoteResolutionCoordinator {
     private var nextToken = 0
     /// The queue each machine's last adaptation used: its restore follows it there.
     private var queues: [UUID: String] = [:]
-    /// Mac machines whose open session holds an adaptation (its display lowered for that window).
-    private(set) var holders: Set<UUID> = []
+    /// The open sessions that hold an adaptation (their display lowered for that window).
+    private(set) var holds: Set<ResolutionHold> = []
 
     init(adjuster: any RemoteDisplayAdjusting, ledger: any RemoteResolutionLedger,
          viewport: @escaping @MainActor () -> ClientViewport?) {
@@ -273,20 +299,21 @@ final class RemoteResolutionCoordinator {
     /// Adapts `target`'s display. The session waits at most `adaptBudget` from the moment the job
     /// starts, then gets `.failed(.timedOut)` and connects; the job itself runs to its end (its own
     /// SSH timeouts bound it), and the Mac's next job waits for it, so a restore never races it.
-    func adapt(_ target: SessionTarget) -> ResolutionAdaptation {
+    func adapt(_ target: SessionTarget, hold: ResolutionHold? = nil) -> ResolutionAdaptation {
         guard let viewport = viewport() else {
             return ResolutionAdaptation(wait: Task { .unchanged }, job: Task { .unchanged })
         }
         let adjuster = self.adjuster
         let budget = adaptBudget
         let machineID = target.machineID
+        let hold = hold ?? ResolutionHold(machineID: machineID)
         let queue = target.resolutionSSHMachineID.flatMap { adjuster.endpoint(sshMachineID: $0) } ?? machineID.uuidString
         queues[machineID] = queue
         let (started, startedContinuation) = AsyncStream.makeStream(of: Void.self)
         let job = enqueue(queue) { [weak self] in
             startedContinuation.finish()
             let outcome = await adjuster.adapt(machine: target, viewport: viewport)
-            if case .adapted = outcome { self?.holders.insert(machineID) }
+            if case .adapted = outcome { self?.holds.insert(hold) }
             return outcome
         }
         let wait = Task { () -> AdaptOutcome? in
@@ -302,17 +329,19 @@ final class RemoteResolutionCoordinator {
     @discardableResult
     func restore(_ machineID: UUID) -> Task<RestoreOutcome, Never> {
         enqueue(queue(for: machineID)) { [weak self] in
-            await self?.runRestore(machineID, releasing: false) ?? .nothingToRestore
+            await self?.runRestore(machineID, releasing: nil) ?? .nothingToRestore
         }
     }
 
-    /// The session window of `machineID` closed: its display goes back, unless another open session
-    /// (another Library entry for the same Mac) still holds the same display; then only this entry is
-    /// dropped, that session's entry keeps the same original and restores at its own close.
+    /// A session window closed (`SessionModel.beginClose`, queued at once so a window reopened right
+    /// after queues its adapt behind it): `hold` is given back and the display goes back, unless
+    /// another open session still holds it. Another window of the same machine keeps the entry as it
+    /// is; another Library entry for the same display keeps its own entry (same original), and this one
+    /// is dropped: the last window to close restores.
     @discardableResult
-    func release(_ machineID: UUID) -> Task<RestoreOutcome, Never> {
-        enqueue(queue(for: machineID)) { [weak self] in
-            await self?.runRestore(machineID, releasing: true) ?? .nothingToRestore
+    func release(_ hold: ResolutionHold) -> Task<RestoreOutcome, Never> {
+        enqueue(queue(for: hold.machineID)) { [weak self] in
+            await self?.runRestore(hold.machineID, releasing: hold) ?? .nothingToRestore
         }
     }
 
@@ -342,17 +371,27 @@ final class RemoteResolutionCoordinator {
         }
     }
 
-    private func runRestore(_ machineID: UUID, releasing: Bool) async -> RestoreOutcome {
-        if releasing { holders.remove(machineID) }
+    private func runRestore(_ machineID: UUID, releasing hold: ResolutionHold?) async -> RestoreOutcome {
+        if let hold { holds.remove(hold) }
         guard let entry = ledger.entry(for: machineID) else { return .nothingToRestore }
-        if releasing, holders.contains(where: { ledger.entry(for: $0)?.displayKey == entry.displayKey }) {
-            ledger.remove(machineID)
-            return .nothingToRestore
+        if hold != nil {
+            // Another window of this machine holds it: its entry, untouched.
+            if holds.contains(where: { $0.machineID == machineID }) { return .nothingToRestore }
+            // Another Library entry holds the same display: its entry has the same original.
+            if holds.contains(where: { ledger.entry(for: $0.machineID)?.screenID == entry.screenID }) {
+                ledger.remove(machineID)
+                return .nothingToRestore
+            }
         }
         let outcome = await adjuster.restore(machineID: machineID)
-        guard case .failed(let failure) = outcome, var kept = ledger.entry(for: machineID) else { return outcome }
+        guard case .failed(let failure) = outcome, failure.isLasting, var kept = ledger.entry(for: machineID) else {
+            return outcome
+        }
+        let now = self.now()
         kept.failures += 1
-        guard kept.failures < Self.maxRestoreFailures else {
+        kept.firstFailureAt = kept.firstFailureAt ?? now
+        if kept.failures >= Self.maxRestoreFailures, let first = kept.firstFailureAt,
+           now.timeIntervalSince(first) >= Self.dropAfter {
             ledger.remove(machineID)
             return .abandoned(failure)
         }

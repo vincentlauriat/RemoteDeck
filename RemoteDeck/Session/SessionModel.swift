@@ -367,8 +367,9 @@ final class SessionModel {
     private(set) var resolutionNotice: RemoteResolutionNotice?
     /// The adaptation runs before the connection opens.
     private(set) var isAdaptingResolution = false
-    /// This window asked for an adaptation: its close restores (a no-op without a ledger entry).
-    @ObservationIgnored private(set) var resolutionAdaptStarted = false
+    /// This window's claim on the display, once it asked for an adaptation: its close gives it back
+    /// and restores (a no-op without a ledger entry).
+    @ObservationIgnored private(set) var resolutionHold: ResolutionHold?
     /// The adaptation went through (adapted, or nothing to change): Retry does not run it again.
     @ObservationIgnored private var resolutionSettled = false
     /// This Mac has a network path (`SessionManager`); no automatic attempt starts without one.
@@ -685,10 +686,11 @@ final class SessionModel {
     private func adaptResolutionIfNeeded(automatic: Bool, generation: Int) -> Task<Void, Never>? {
         guard !automatic, !resolutionSettled, target.kind == .macARD, target.adaptsRemoteResolution,
               let resolution else { return nil }
-        resolutionAdaptStarted = true
+        let hold = resolutionHold ?? ResolutionHold(machineID: target.machineID)
+        resolutionHold = hold
         isAdaptingResolution = true
         resolutionNotice = nil
-        let adaptation = resolution.adapt(target)
+        let adaptation = resolution.adapt(target, hold: hold)
         // The job's own end, even after the attempt stopped waiting (budget spent, sleep): the window
         // always knows when the display is lowered.
         Task { [weak self] in
@@ -791,6 +793,10 @@ final class SessionModel {
         assistant?.sessionEnded()
         phase = .closed
         publicAddressConsent = nil
+        // Queued now, before any window reopened on this machine queues its adapt; it runs after any
+        // adaptation still running for this Mac. The ledger keeps the job if it fails (retried at
+        // launch or at the next connect).
+        if let resolutionHold { resolution?.release(resolutionHold) }
         guard wasRunning else { return nil }
         finishRecord(outcome: wasConnecting ? .cancelled : nil, bytes: nil)
         return record
@@ -804,9 +810,6 @@ final class SessionModel {
         task?.cancel()   // after the close: only an `open` still in flight is left to stop
         opening?.cancel()
         self.opening = nil
-        // Detached from the window: after any adaptation still running for this machine; the ledger
-        // keeps the job if it fails (retried at launch or at the next connect).
-        if resolutionAdaptStarted { resolution?.release(target.machineID) }
         if let record {
             record.bytesReceived = bytes
             save()

@@ -226,7 +226,28 @@ struct RemoteResolutionLedgerTests {
         let second = FakeCommandRunner(hostKey: hostKey, replies: [displayList(current: Self.lowered)])
         #expect(await adjuster(second).adapt(machine: SessionTarget(twin), viewport: Self.macBook) == .adapted(Self.lowered))
         #expect(ledger.entry(for: twin.id)?.original == Self.original)
-        #expect(ledger.entry(for: twin.id)?.displayKey == ledger.entry(for: mac.id)?.displayKey)
+        #expect(ledger.entry(for: twin.id)?.screenID == ledger.entry(for: mac.id)?.screenID)
+    }
+
+    /// The same Mac reached through another SSH machine (its IP address): the display is matched on
+    /// its persistent id alone, and the true original kept.
+    @Test func sameDisplayThroughAnotherHostNameKeepsTheTrueOriginal() async throws {
+        let byIP = Machine(name: "minim6 SSH (IP)", kind: .ssh, host: "192.168.1.6", port: 22, username: "vincent",
+                           sshAuthMethod: .password)
+        context.insert(byIP)
+        let twin = Machine(name: "minim6 (IP)", kind: .macARD, host: "192.168.1.6", username: "vincent",
+                           adaptsRemoteResolution: true, resolutionSSHMachineID: byIP.id)
+        context.insert(twin)
+        try context.save()
+        passwords.items[byIP.id] = "pw"
+        trust.trust(hostKey, host: "192.168.1.6", port: 22)
+        let first = FakeCommandRunner(hostKey: hostKey, replies: [displayList(current: Self.original),
+                                                                  displayList(current: Self.lowered)])
+        #expect(await adjuster(first).adapt(machine: SessionTarget(mac), viewport: Self.macBook) == .adapted(Self.lowered))
+        let second = FakeCommandRunner(hostKey: hostKey, replies: [displayList(current: Self.lowered)])
+        #expect(await adjuster(second).adapt(machine: SessionTarget(twin), viewport: Self.macBook) == .adapted(Self.lowered))
+        #expect(ledger.entry(for: twin.id)?.original == Self.original)
+        #expect(ledger.entry(for: twin.id)?.endpoint == "192.168.1.6:22")
     }
 
     /// The apply is checked on the display it changed, found by id, not on whichever is main.
@@ -278,14 +299,25 @@ struct RemoteResolutionLedgerTests {
         #expect(await adjuster(runner).restore(machineID: mac.id) == .restored)
     }
 
-    /// The display was unplugged: dropped, never retried.
-    @Test func restoreOfAGoneDisplayIsAbandoned() async throws {
+    /// The display is not connected now (a KVM, a monitor off): kept, it may come back lowered.
+    @Test func restoreOfAMissingDisplayIsKept() async throws {
         ledger.record(entry(), for: mac.id)
         var gone = String(decoding: displayList(current: Self.original).stdout, as: UTF8.self)
         gone = gone.replacingOccurrences(of: FakeRemoteDisplayAdjuster.screenID, with: "11111111-2222-3333-4444-555555555555")
         let runner = FakeCommandRunner(hostKey: hostKey, replies: [SSHExecResult(stdout: Data(gone.utf8), exitStatus: 1)])
-        #expect(await adjuster(runner).restore(machineID: mac.id) == .abandoned(.displayMissing))
-        #expect(ledger.entry(for: mac.id) == nil)
+        #expect(await adjuster(runner).restore(machineID: mac.id) == .failed(.displayMissing))
+        #expect(ledger.entry(for: mac.id) == entry())
+    }
+
+    /// A list without modes for the screen proves nothing about the original: kept.
+    @Test func restoreWithoutAModeListIsKept() async throws {
+        ledger.record(entry(), for: mac.id)
+        let text = String(decoding: displayList(current: Self.lowered).stdout, as: UTF8.self)
+            .split(separator: "\n").filter { !$0.contains("mode ") && !$0.hasPrefix("Resolutions for") }
+            .joined(separator: "\n")
+        let runner = FakeCommandRunner(hostKey: hostKey, replies: [SSHExecResult(stdout: Data(text.utf8), exitStatus: 0)])
+        #expect(await adjuster(runner).restore(machineID: mac.id) == .failed(.refused(Self.original)))
+        #expect(ledger.entry(for: mac.id) == entry())
     }
 
     /// The display no longer offers the original mode: dropped, never retried.

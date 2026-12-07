@@ -387,7 +387,7 @@ struct RemoteResolutionSessionTests {
         b.connect()
         await firstFrame(b, second)
         #expect(ledger.entry(for: twin.id)?.original == ledger.entry(for: mac.id)?.original)
-        #expect(coordinator.holders == [mac.id, twin.id])
+        #expect(Set(coordinator.holds.map(\.machineID)) == [mac.id, twin.id])
 
         await a.close()
         #expect(await waitUntil { ledger.entry(for: mac.id) == nil })
@@ -400,6 +400,76 @@ struct RemoteResolutionSessionTests {
         #expect(ledger.machineIDs.isEmpty)
     }
 
+    /// The same, the second entry reaching the Mac through another SSH machine (another host name):
+    /// the display is matched on its persistent id alone.
+    @Test func sameDisplayThroughAnotherSSHMachine() async throws {
+        let otherSSH = UUID()
+        let twin = Machine(name: "minim6 (IP)", kind: .macARD, host: "192.168.1.6", username: "vincent",
+                           adaptsRemoteResolution: true, resolutionSSHMachineID: otherSSH)
+        context.insert(twin)
+        passwords.items[twin.id] = "s3cret"
+        let first = FakeSessionConnection(log: log)
+        let second = FakeSessionConnection(log: log)
+        let (a, _) = session([first])
+        let (b, _) = session([second], machine: twin)
+        a.connect()
+        await firstFrame(a, first)
+        b.connect()
+        await firstFrame(b, second)
+        #expect(ledger.entry(for: twin.id)?.endpoint != ledger.entry(for: mac.id)?.endpoint)
+
+        await a.close()
+        #expect(await waitUntil { ledger.entry(for: mac.id) == nil })
+        #expect(adjuster.restoreCount == 0)
+        await b.close()
+        #expect(await waitUntil { adjuster.restoreCount == 1 })
+        #expect(ledger.machineIDs.isEmpty)
+    }
+
+    /// Closed then reopened at once (the old window still tearing down): the old window's release goes
+    /// first, the new window's adapt after it; the display ends adapted, and the new window restores it.
+    @Test func quickReopenKeepsTheNewWindowAdapted() async throws {
+        let first = FakeSessionConnection(log: log)
+        let second = FakeSessionConnection(log: log)
+        let (old, _) = session([first])
+        old.connect()
+        await firstFrame(old, first)
+
+        adjuster.holdsAdapt = true
+        let record = old.beginClose()   // the teardown has not run yet
+        let (new, _) = session([second])
+        new.connect()
+        #expect(await waitUntil { adjuster.restoreCount == 1 })   // the release ran first
+        adjuster.releaseAdapt()
+        await firstFrame(new, second)
+        await old.completeClose(record: record)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(adjuster.calls.map { if case .restore = $0 { "restore" } else { "adapt" } } == ["adapt", "restore", "adapt"])
+        #expect(new.adaptedMode == Self.lowered)
+        #expect(ledger.entry(for: mac.id) != nil)
+        #expect(coordinator.holds.map(\.machineID) == [mac.id])
+
+        new.restoreResolutionNow()
+        #expect(await waitUntil { new.adaptedMode == nil })
+        #expect(ledger.entry(for: mac.id) == nil)
+        await new.close()
+    }
+
+    /// The other order (the new window's adapt queued first): the old window's release takes back only
+    /// its own hold and leaves the display and the entry to the new window.
+    @Test func releaseNeverTakesAnotherWindowsHold() async throws {
+        let oldHold = ResolutionHold(machineID: mac.id)
+        let newHold = ResolutionHold(machineID: mac.id)
+        #expect(await coordinator.adapt(SessionTarget(mac), hold: oldHold).job.value == .adapted(Self.lowered))
+        #expect(await coordinator.adapt(SessionTarget(mac), hold: newHold).job.value == .adapted(Self.lowered))
+        #expect(await coordinator.release(oldHold).value == .nothingToRestore)
+        #expect(adjuster.restoreCount == 0)
+        #expect(ledger.entry(for: mac.id) != nil)
+        #expect(coordinator.holds == [newHold])
+        #expect(await coordinator.release(newHold).value == .restored)
+        #expect(ledger.entry(for: mac.id) == nil)
+    }
+
     /// The other entry's original is reused, never the lowered mode it left.
     @Test func secondEntryReusesTheFirstOriginal() throws {
         let first = UUID()
@@ -408,25 +478,72 @@ struct RemoteResolutionSessionTests {
         ledger.record(adjuster.entry(sshMachineID: sshID, original: original), for: first)
         let recorded = ledger.recordAdaptation(adjuster.entry(sshMachineID: sshID, original: Self.lowered), for: second)
         #expect(recorded.original == original)
-        // Another display (another Mac) is left alone.
-        let elsewhere = ledger.recordAdaptation(adjuster.entry(sshMachineID: UUID(), original: Self.lowered), for: UUID())
+        // Another display is left alone.
+        var other = adjuster.entry(sshMachineID: UUID(), original: Self.lowered)
+        other.screenID = "11111111-2222-3333-4444-555555555555"
+        let elsewhere = ledger.recordAdaptation(other, for: UUID())
         #expect(elsewhere.original == Self.lowered)
     }
 
     // MARK: Coordinator
 
-    /// A restore that keeps failing is dropped after `maxRestoreFailures` tries, not retried forever.
-    @Test func restoreFailingForGoodIsDropped() async throws {
-        adjuster.restoreOutcome = .failed(.notInstalled(host: "minim6.local"))
+    /// A restore that fails for a lasting reason is dropped only after `maxRestoreFailures` tries and
+    /// `dropAfter` (7 days) since the first.
+    @Test func restoreFailingForGoodIsDroppedAfterAWeek() async throws {
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        coordinator.now = { now }
+        let failure = RemoteResolutionFailure.notInstalled(host: "minim6.local")
+        adjuster.restoreOutcome = .failed(failure)
         ledger.record(adjuster.entry(sshMachineID: sshID), for: mac.id)
-        for attempt in 1..<RemoteResolutionCoordinator.maxRestoreFailures {
-            #expect(await coordinator.restore(mac.id).value == .failed(.notInstalled(host: "minim6.local")))
+        for attempt in 1...(RemoteResolutionCoordinator.maxRestoreFailures + 2) {
+            #expect(await coordinator.restore(mac.id).value == .failed(failure))
             #expect(ledger.entry(for: mac.id)?.failures == attempt)
+            now += 3600
         }
-        #expect(await coordinator.restore(mac.id).value == .abandoned(.notInstalled(host: "minim6.local")))
+        #expect(ledger.entry(for: mac.id)?.firstFailureAt == Date(timeIntervalSince1970: 1_800_000_000))
+        now = Date(timeIntervalSince1970: 1_800_000_000) + RemoteResolutionCoordinator.dropAfter
+        #expect(await coordinator.restore(mac.id).value == .abandoned(failure))
         #expect(ledger.entry(for: mac.id) == nil)
         #expect(await coordinator.restore(mac.id).value == .nothingToRestore)
-        #expect(adjuster.restoreCount == RemoteResolutionCoordinator.maxRestoreFailures)
+    }
+
+    /// A week old is not enough: the failures must also be `maxRestoreFailures`.
+    @Test func oneOldFailureIsNotEnough() async throws {
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        coordinator.now = { now }
+        adjuster.restoreOutcome = .failed(.displayMissing)
+        ledger.record(adjuster.entry(sshMachineID: sshID), for: mac.id)
+        _ = await coordinator.restore(mac.id).value
+        now += 30 * 24 * 3600
+        #expect(await coordinator.restore(mac.id).value == .failed(.displayMissing))
+        #expect(ledger.entry(for: mac.id)?.failures == 2)
+    }
+
+    /// A Mac offline (or asleep, or slow) for months never loses its original.
+    @Test func passingFailuresNeverCount() async throws {
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        coordinator.now = { now }
+        ledger.record(adjuster.entry(sshMachineID: sshID), for: mac.id)
+        let passing: [RemoteResolutionFailure] = [
+            .sshFailed(name: "minim6 SSH", reason: .unreachable), .sshFailed(name: "minim6 SSH", reason: .timedOut),
+            .sshFailed(name: "minim6 SSH", reason: .connectionClosed), .sshFailed(name: "minim6 SSH", reason: .other),
+            .displayDidNotWake, .timedOut]
+        for _ in 0..<3 {
+            for failure in passing {
+                adjuster.restoreOutcome = .failed(failure)
+                #expect(await coordinator.restore(mac.id).value == .failed(failure))
+                now += 30 * 24 * 3600
+            }
+        }
+        #expect(ledger.entry(for: mac.id)?.failures == 0)
+        #expect(ledger.entry(for: mac.id)?.firstFailureAt == nil)
+    }
+
+    @Test func lastingFailuresAreTheOnesThatDoNotGoAwayAlone() {
+        let lasting: [RemoteResolutionFailure] = [
+            .sshMachineMissing, .notInstalled(host: "h"), .hostKeyNotTrusted(name: "n"), .refused(Self.lowered),
+            .displayMissing, .sshFailed(name: "n", reason: .credentialsUnavailable), .sshFailed(name: "n", reason: .authFailed)]
+        for failure in lasting { #expect(failure.isLasting, "\(failure)") }
     }
 
     @Test func restoreNowAbandonedClearsTheBadgeAndSaysWhy() async throws {

@@ -284,10 +284,12 @@ public enum DisplayPlacerScript {
 
     /// `script` as one command line for the remote login shell, whatever it is (zsh, bash, fish,
     /// tcsh…): `/bin/sh -c '<script>'`, every `'` of the script written `'\''`. The login shell only
-    /// sees single-quoted text, which none of them expands, except tcsh's `!` history and newlines:
-    /// a script with either is refused (nil). The scripts here have neither (tested).
+    /// sees single-quoted text, which none of them expands, except tcsh's `!` history and newlines,
+    /// and fish's `\\` and `\'` between single quotes: a script with `!`, a newline, `\\`, a `\`
+    /// before a `'` or at the end is refused (nil). The scripts here have none of them (tested).
     public static func posixCommand(_ script: String) -> String? {
-        guard !script.contains("!"), !script.contains(where: \.isNewline) else { return nil }
+        guard !script.contains("!"), !script.contains(where: \.isNewline), !script.contains(#"\\"#),
+              !script.contains(#"\'"#), !script.hasSuffix(#"\"#) else { return nil }
         return "/bin/sh -c '" + script.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
     }
 
