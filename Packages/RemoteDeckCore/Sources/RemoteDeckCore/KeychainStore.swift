@@ -68,11 +68,19 @@ public struct KeychainStore: Sendable {
     /// True when this process is signed with a keychain access group (the app built with its team's
     /// profile): the data-protection keychain and synchronizable items work. False under `swift test`
     /// and for an ad-hoc or unsigned build.
+    ///
+    /// iOS (T10.1) has no file keychain and no public entitlement query (`SecTask` is macOS-only):
+    /// true there means "uses the data-protection keychain", not "has the entitlement" (an unentitled
+    /// process, such as the package test runner on the Simulator, still gets -34018 for every item).
     public static var processHasKeychainAccessGroup: Bool {
+        #if os(macOS)
         guard let task = SecTaskCreateFromSelf(nil),
               let groups = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil)
         else { return false }
         return (groups as? [String])?.isEmpty == false
+        #else
+        return true
+        #endif
     }
 
     /// Saves `secret` as UTF-8, replacing any existing value.
@@ -159,7 +167,7 @@ public struct KeychainStore: Sendable {
     /// Deletes the secret, synced and local copies alike; deleting a missing item succeeds.
     public func delete(_ account: KeychainAccount) throws(KeychainError) {
         try delete(query: deleteQuery(for: account))
-        if usesDataProtectionKeychain {
+        if hasLegacyCopy(synchronizable: false) {
             // The file keychain holds local items only (synchronizable ones always live in the
             // data-protection keychain).
             try delete(query: legacyQuery(for: account, synchronizable: false))
@@ -176,9 +184,15 @@ public struct KeychainStore: Sendable {
     }
 
     /// Only local items of a data-protection store can have a copy in the file keychain
-    /// (synchronizable items always live in the data-protection keychain).
+    /// (synchronizable items always live in the data-protection keychain). iOS has no file keychain
+    /// and ignores `kSecUseDataProtectionKeychain`, so a "legacy" query there would match, and
+    /// delete, the item just written: never on iOS.
     private func hasLegacyCopy(synchronizable: Bool) -> Bool {
+        #if os(macOS)
         usesDataProtectionKeychain && !synchronizable
+        #else
+        false
+        #endif
     }
 
     /// The same local item in the legacy file-based keychain. `kSecUseDataProtectionKeychain` is set
@@ -231,7 +245,7 @@ public struct KeychainStore: Sendable {
     /// of a data-protection store included. Attributes only: no secret is read, so nothing asks.
     public func localAccountNames() throws(KeychainError) -> [String] {
         var names = try accountNames(listQuery(dataProtection: usesDataProtectionKeychain))
-        if usesDataProtectionKeychain { names += try accountNames(listQuery(dataProtection: false)) }
+        if hasLegacyCopy(synchronizable: false) { names += try accountNames(listQuery(dataProtection: false)) }
         return Array(Set(names)).sorted()
     }
 

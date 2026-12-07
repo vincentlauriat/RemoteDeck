@@ -4,6 +4,18 @@ import Security
 import Testing
 @testable import RemoteDeckCore
 
+/// Live `SecItem` tests need a keychain the test process can use: the macOS file keychain under
+/// `swift test`. On the iOS Simulator the package test runner has no keychain entitlement and every
+/// item fails with -34018 (T10.1); the iOS app's hosted tests exercise the live keychain there.
+enum LiveKeychain {
+    #if os(macOS)
+    static let available = true
+    #else
+    static let available = false
+    #endif
+    static let reason: Comment = "needs a keychain the unentitled test runner can use (macOS only)"
+}
+
 struct KeychainStoreTests {
     // MARK: Query building (no keychain access)
 
@@ -42,7 +54,7 @@ struct KeychainStoreTests {
 
     /// The orphan sweep lists local items by name only: this service's, never their data, never a
     /// synchronizable item; an empty service lists nothing.
-    @Test func localAccountNamesListOnlyThisServicesLocalItems() throws {
+    @Test(.enabled(if: LiveKeychain.available, LiveKeychain.reason)) func localAccountNamesListOnlyThisServicesLocalItems() throws {
         let store = KeychainStore(service: "fr.vincentlauriat.remotedeck.tests.\(UUID().uuidString)")
         let other = KeychainStore(service: "fr.vincentlauriat.remotedeck.tests.\(UUID().uuidString)")
         #expect(try store.localAccountNames().isEmpty)
@@ -150,7 +162,7 @@ struct KeychainStoreTests {
 
     // MARK: Live round trip (non-synchronizable only, see KeychainStore)
 
-    @Test func savesReadsOverwritesAndDeletesLocalItem() throws {
+    @Test(.enabled(if: LiveKeychain.available, LiveKeychain.reason)) func savesReadsOverwritesAndDeletesLocalItem() throws {
         let store = KeychainStore(service: "fr.vincentlauriat.remotedeck.tests.\(UUID().uuidString)")
         defer { try? store.delete(.anthropicAPIKey) }
 
@@ -180,7 +192,7 @@ struct KeychainStoreTests {
 
     /// The local fallback of a machine password: same service and account, not synchronizable.
     /// `delete(_:)` (any sync flag) removes it.
-    @Test func localMachinePasswordRoundTripAndAnyFlagDelete() throws {
+    @Test(.enabled(if: LiveKeychain.available, LiveKeychain.reason)) func localMachinePasswordRoundTripAndAnyFlagDelete() throws {
         let store = KeychainStore(service: "fr.vincentlauriat.remotedeck.tests.\(UUID().uuidString)")
         let account = KeychainAccount.machine(UUID())
         defer { try? store.delete(account) }
@@ -198,12 +210,17 @@ struct KeychainStoreTests {
 
     // MARK: Data-protection keychain (T4.3)
 
-    @Test func fileKeychainByDefault() {
+    @Test func defaultStoreAndPlatformKeychain() {
         let store = KeychainStore()
         #expect(!store.usesDataProtectionKeychain)
         #expect(store.query(for: .anthropicAPIKey)[kSecUseDataProtectionKeychain as String] == nil)
+        #if os(macOS)
         // `swift test` runs unsigned: no keychain access group, so the app's rule keeps the file keychain.
         #expect(!KeychainStore.processHasKeychainAccessGroup)
+        #else
+        // iOS has no file keychain: every process uses the data-protection keychain (T10.1).
+        #expect(KeychainStore.processHasKeychainAccessGroup)
+        #endif
     }
 
     @Test(arguments: [KeychainAccount.machine(UUID()), .anthropicAPIKey])
@@ -224,7 +241,7 @@ struct KeychainStoreTests {
     }
 
     /// Without the data-protection keychain there is nothing to migrate (and nothing is touched).
-    @Test func fileKeychainStoreHasNoLegacyItemToMigrate() throws {
+    @Test(.enabled(if: LiveKeychain.available, LiveKeychain.reason)) func fileKeychainStoreHasNoLegacyItemToMigrate() throws {
         let store = KeychainStore(service: "fr.vincentlauriat.remotedeck.tests.\(UUID().uuidString)")
         defer { try? store.delete(.anthropicAPIKey) }
         try store.save("sk-ant-x", for: .anthropicAPIKey)
@@ -243,7 +260,7 @@ struct KeychainStoreTests {
     }
 
     /// Review 6: Debug takes items from the shared service; the source copy goes only when asked.
-    @Test func adoptCopiesThenRemovesTheSourceOnlyWhenAsked() throws {
+    @Test(.enabled(if: LiveKeychain.available, LiveKeychain.reason)) func adoptCopiesThenRemovesTheSourceOnlyWhenAsked() throws {
         let source = KeychainStore(service: "fr.vincentlauriat.remotedeck.tests.\(UUID().uuidString)")
         let target = KeychainStore(service: "fr.vincentlauriat.remotedeck.tests.\(UUID().uuidString).dev")
         let machine = KeychainAccount.machine(UUID())
@@ -294,7 +311,7 @@ struct KeychainStoreTests {
     }
 
     /// Unentitled (`swift test`): the synced save fails, so nothing moves and the local item stays.
-    @Test func liveMigrationKeepsLocalItemsWithoutTheEntitlement() throws {
+    @Test(.enabled(if: LiveKeychain.available, LiveKeychain.reason)) func liveMigrationKeepsLocalItemsWithoutTheEntitlement() throws {
         let store = KeychainStore(service: "fr.vincentlauriat.remotedeck.tests.\(UUID().uuidString)")
         let id = UUID()
         defer { try? store.delete(.machine(id)) }

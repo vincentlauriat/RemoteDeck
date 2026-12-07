@@ -6,7 +6,7 @@ import PackageDescription
 // RFB input. No UI and no app state, so `swift test` covers it without the hosted app.
 let package = Package(
     name: "ClaudeKit",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS(.v15), .iOS("26.0")],
     products: [
         .library(name: "ClaudeKit", targets: ["ClaudeKit"]),
     ],

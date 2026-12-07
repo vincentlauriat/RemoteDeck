@@ -11,7 +11,7 @@ import PackageDescription
 // a declared but unused dependency may be pruned from resolution, and its pin with it.
 let package = Package(
     name: "SSHKit",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS(.v15), .iOS("26.0")],
     products: [
         .library(name: "SSHKit", targets: ["SSHKit"]),
     ],

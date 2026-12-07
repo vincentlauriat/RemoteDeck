@@ -69,6 +69,8 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
   (`SecTaskCreateFromSelf`, `SecTaskCopyValueForEntitlement` are macOS-only). On iOS the app always has
   its keychain access group and always uses the data-protection keychain; the file-keychain fallback, the
   legacy queries and the launch migration (`LocalPasswordMigration`) are macOS-only.
+- T10.1 finding: the iOS build of libghostty-vt types the text of a ⌘ chord (the macOS build sends
+  nothing); `VTTerminal.encodeKey` normalises it on iOS.
 - App layer: `Library`, `Assistant`, `Discovery`, `Onboarding`, `Help`, `Localization` import no AppKit.
   The model files that do use it only for a few symbols: `SessionManager` (`NSApplication`
   `willTerminate`, `NSWorkspace` sleep/wake notifications), `TerminalSessionModel` (`NSWorkspace.open`
