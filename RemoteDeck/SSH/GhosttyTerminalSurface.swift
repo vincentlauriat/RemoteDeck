@@ -1,8 +1,11 @@
-import AppKit
+import CoreGraphics
+import Foundation
 import GhosttyEngine
 
 /// The engine adapter (TRD › Architecture › SSH › Terminal engine): libghostty-vt (`VTTerminal`)
-/// fed with the shell's output, drawn by `TerminalView` from a row cache.
+/// fed with the shell's output, drawn by `TerminalView` from a row cache. Shared by macOS and iOS: the
+/// platform `TerminalView` (an `NSView` on the Mac, a `UIView` on iOS) gives the same small interface
+/// (`displayScale`, `hasTerminalFocus`, `themeChanged`, `contentChanged`, `remoteCopy`, `setNeedsDisplay(_:)`).
 ///
 /// - Output: `feed` only queues the bytes; each frame parses at most `maxBytesPerFrame` of them, in
 ///   `sliceSize` slices, and stops early when `frameBudget` is spent, then refreshes the dirty rows.
@@ -23,7 +26,7 @@ final class GhosttyTerminalSurface: TerminalSurface {
 
     let terminal: VTTerminal
     private let terminalView: TerminalView
-    var view: NSView { terminalView }
+    var view: PlatformView { terminalView }
 
     var onInput: (Data) -> Void = { _ in }
     /// Called with the current grid as soon as it is set, then on every change.
@@ -201,7 +204,7 @@ final class GhosttyTerminalSurface: TerminalSurface {
         guard bounds.width >= grid.cellWidth + 2 * TerminalGrid.padding,
               bounds.height >= grid.cellHeight + 2 * TerminalGrid.padding else { return }
         let size = grid.size(fitting: bounds)
-        let scale = terminalView.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let scale = terminalView.displayScale
         let cellWidth = Int((grid.cellWidth * scale).rounded())
         let cellHeight = Int((grid.cellHeight * scale).rounded())
         let engineSize = [size.columns, size.rows, cellWidth, cellHeight]
@@ -226,7 +229,7 @@ final class GhosttyTerminalSurface: TerminalSurface {
             onSelectionChange(hasSelection)
         }
         let cursor = terminal.cursor
-        let focused = terminalView.isFocused
+        let focused = terminalView.hasTerminalFocus
         let cursorMoved = cursor != lastCursor || focused != lastFocused
         guard needsFullRefresh || dirty != .clean || cursorMoved else { return }
         let full = needsFullRefresh || dirty == .full
@@ -248,7 +251,7 @@ final class GhosttyTerminalSurface: TerminalSurface {
         lastCursor = cursor
         lastFocused = focused
         if needsFullRefresh || dirty == .full {
-            terminalView.needsDisplay = true
+            terminalView.setNeedsDisplay(terminalView.bounds)
         } else {
             for y in changed { terminalView.setNeedsDisplay(grid.rowRect(y, width: terminalView.bounds.width)) }
         }
@@ -293,7 +296,7 @@ final class GhosttyTerminalSurface: TerminalSurface {
 
     /// Text typed without a key event of its own (the character palette, an input method's commit).
     func sendText(_ text: String) {
-        let sanitized = TerminalKeyTranslator.sanitized(text)
+        let sanitized = TerminalText.sanitized(text)
         guard !sanitized.isEmpty else { return }
         send([VTKeyEvent(key: .unidentified, text: sanitized)])
     }

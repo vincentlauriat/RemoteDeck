@@ -26,6 +26,10 @@ struct MobileLibraryView: View {
     @State private var showsSettings = false
     @State private var showsSessionsPending = false
     @State private var pendingDelete: Machine?
+    /// The SSH machine whose terminal is on screen (full screen until Disconnect).
+    @State private var openTerminal: OpenTerminal?
+    /// `-LibraryDemo ssh`: its terminal opens once (a full-screen cover may run `onAppear` again).
+    @State private var demoTerminalOpened = false
 
     var body: some View {
         NavigationSplitView {
@@ -77,6 +81,13 @@ struct MobileLibraryView: View {
         } message: { _ in
             Text(settings.t("delete_confirm_message"))
         }
+        .fullScreenCover(item: $openTerminal) { open in
+            MobileTerminalSessionView(terminal: open.terminal, machineID: open.id) { closeTerminal(open.id) }
+        }
+        .onChange(of: openTerminal.map { sessions.hasSession($0.id) }) { _, live in
+            // The session ended without this screen (its machine was deleted): the screen goes too.
+            if live == false { openTerminal = nil }
+        }
         .alert(settings.t("mobile_sessions_pending_title"), isPresented: $showsSessionsPending) {
             Button(settings.t("ok")) {}
         } message: {
@@ -98,6 +109,10 @@ struct MobileLibraryView: View {
             if LibraryDemo.opensEditor { openEditor(for: machines.sorted { $0.name < $1.name }.first) }
             if LibraryDemo.opensDiscovery { openDiscovery() }
             if LibraryDemo.showsSync { showsSettings = true }
+            if LibraryDemo.showsSSH, !demoTerminalOpened, let machine = machines.first(where: { $0.name == LibraryDemo.sshMachineName }) {
+                demoTerminalOpened = true
+                connect(machine)
+            }
             #endif
         }
     }
@@ -225,11 +240,23 @@ struct MobileLibraryView: View {
         openEditor(for: nil, discovered: found)
     }
 
-    /// Sessions arrive in T10.4 (terminal) and T10.5 (screen): until then Connect says so and opens no
-    /// session (the Machine Editor's Test and Discovery do reach the network, as on the Mac).
+    /// An SSH machine opens its terminal full screen (T10.4); screen sessions arrive in T10.5, until then
+    /// Connect says so for the other kinds and opens no session.
     private func connect(_ machine: Machine) {
         guard machine.canConnect else { return }
-        showsSessionsPending = true
+        guard machine.kindValue == .ssh else {
+            showsSessionsPending = true
+            return
+        }
+        // Starts the session (or keeps the running one) once, before the screen shows.
+        guard let terminal = sessions.terminal(for: machine.id) else { return }
+        openTerminal = OpenTerminal(id: machine.id, terminal: terminal)
+    }
+
+    /// Disconnect: the screen goes, then the session ends (`SessionManager.close`).
+    private func closeTerminal(_ machineID: UUID) {
+        openTerminal = nil
+        sessions.close(machineID)
     }
 
     private func status(of machine: Machine) -> StatusPresentation {
@@ -276,4 +303,11 @@ struct MobileLibraryView: View {
         model.deleteWarning = nil
         model.deleteError = nil
     }
+}
+
+/// The terminal screen's item: the machine and its session, resolved once by Connect (the screen never
+/// starts a session itself).
+struct OpenTerminal: Identifiable {
+    let id: UUID
+    let terminal: TerminalSessionModel
 }

@@ -138,8 +138,13 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
 
 ### Terminal on iOS
 
-- `TerminalUIView`: the CoreText drawing of `TerminalView` (glyph runs, cursor, selection) extracted into a
-  shared `TerminalRenderer` drawing into a `CGContext`; a `UIView` host and the existing `NSView` host.
+- As built (T10.4a): the engine adapter `GhosttyTerminalSurface` is shared, and the row drawing already
+  lived in the shared `TerminalRowLayout`, so no separate `TerminalRenderer` was needed. Each platform has
+  its own `TerminalView` class (`NSView` on the Mac, `UIView` on iOS, same name) with one small interface.
+- Hardware keys: text keys go back to the system (`insertText`), and so do Return, Tab and Backspace with
+  no modifier (system key repeat); ⌃ chords, ⌥-as-Meta and named keys go to the encoder through
+  `TerminalUIKeyTranslator` (HID usages, `VTKey.fromHIDUsage`), repeat while held, and always send their
+  release. The view is a `UIKeyInput` (no marked text): composing input methods are a known limit.
 - Input: `UIKeyInput` + `UITextInputTraits` (no autocorrect, no smart quotes, ASCII-capable), the
   accessory row (Esc, Tab, Ctrl sticky, arrows, `|`, `~`, `/`, `-`), hardware keyboard through
   `TerminalKeyTranslator` (made platform-neutral: it takes key + modifiers, not an `NSEvent`).

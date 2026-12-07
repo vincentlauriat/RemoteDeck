@@ -115,6 +115,20 @@ struct VTTerminalTests {
         #expect(vt.encodeKey(VTKeyEvent(key: .arrowUp, action: .release), optionAsAlt: false).isEmpty)
     }
 
+    @Test func hidUsagesMapToPhysicalKeys() {
+        #expect(VTKey.fromHIDUsage(0x04) == .a)
+        #expect(VTKey.fromHIDUsage(0x06) == .c)
+        #expect(VTKey.fromHIDUsage(0x14) == .q)
+        #expect(VTKey.fromHIDUsage(0x22) == .digit5)
+        #expect(VTKey.fromHIDUsage(0x28) == .enter)
+        #expect(VTKey.fromHIDUsage(0x29) == .escape)
+        #expect(VTKey.fromHIDUsage(0x2A) == .backspace)
+        #expect(VTKey.fromHIDUsage(0x2B) == .tab)
+        #expect(VTKey.fromHIDUsage(0x52) == .arrowUp)
+        #expect(VTKey.fromHIDUsage(0x4F) == .arrowRight)
+        #expect(VTKey.fromHIDUsage(0xE1) == .unidentified)   // Left Shift alone
+    }
+
     @Test func macKeyCodesMapToPhysicalKeys() {
         #expect(VTKey.fromMacKeyCode(0x7E) == .arrowUp)
         #expect(VTKey.fromMacKeyCode(0x08) == .c)

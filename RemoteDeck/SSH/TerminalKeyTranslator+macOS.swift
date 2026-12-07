@@ -60,15 +60,10 @@ enum TerminalKeyTranslator {
                            text: text, unshifted: unshifted)]
     }
 
-    /// Text that is not a control character nor in the Mac's function-key range (U+F700…U+F8FF), which
-    /// the encoder must not receive.
-    static func sanitized(_ text: String) -> String {
-        text.unicodeScalars.allSatisfy(isText) ? text : ""
-    }
+    /// `TerminalText.sanitized` (shared with iOS).
+    static func sanitized(_ text: String) -> String { TerminalText.sanitized(text) }
 
-    private static func isText(_ scalar: Unicode.Scalar) -> Bool {
-        !(scalar.value < 0x20 || scalar.value == 0x7F || (0xF700...0xF8FF).contains(scalar.value))
-    }
+    private static func isText(_ scalar: Unicode.Scalar) -> Bool { TerminalText.isText(scalar) }
 
     /// `NSEvent.ModifierFlags` → the encoder's modifiers, with the right-hand side bits
     /// (`NX_DEVICER*KEYMASK`) when only the right key is held.
