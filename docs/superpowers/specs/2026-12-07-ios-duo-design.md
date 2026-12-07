@@ -1,0 +1,212 @@
+# RemoteDeck for iPhone Duo, iPhone and iPad — design
+
+Date: 2026-12-07. Status: design, not implemented. Asked by Vincent ("peux tu en faire une version pour
+l'iPhone Duo ?"). His answers to the four framing questions: **(1)** SSH terminal *and* VNC/ARD screen
+sessions in the first version; **(2)** both the iPhone (Duo first) and the iPad, one universal app;
+**(3)** for his own use now (TestFlight), the App Store later; **(4)** in this repository, sharing the
+packages. Every other choice below is marked **(my call)**.
+
+## Intent
+
+The iPhone Duo is Apple's first foldable iPhone (2026): a 5.4" outer screen, a 7.6" inner foldable
+screen, iOS 27.1. Vincent wants RemoteDeck on it: open a terminal on a Raspberry Pi or a server, or the
+screen of a Mac or a VNC desktop, from the phone, with the same library as on his Macs (iCloud Sync) and
+the same credentials (iCloud Keychain). Folded, it is a quick-check phone; unfolded, a small tablet;
+half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad below).
+
+## Goals
+
+1. One universal iOS/iPadOS app target in this repository, reusing the five packages (RFBKit, SSHKit,
+   ClaudeKit, RemoteDeckCore, GhosttyVT) and the platform-free app-layer models.
+2. The Machine Library on iOS: list, groups, favourites, search, Machine Editor (every kind), Discovery
+   (Bonjour), the same SwiftData stores and CloudKit container, so a machine added on the Mac appears on
+   the phone and the reverse.
+3. SSH terminal sessions: libghostty-vt engine, soft keyboard with an accessory key row, hardware
+   keyboard, selection and copy, Host Key Sheet, passphrase, SFTP upload/download through the Files
+   picker, saved port forwards usable from an in-app browser.
+4. Screen sessions (Mac ARD type 30, VNC type 2, Anthropic VM): Metal framebuffer, touch input (trackpad
+   mode and direct-touch mode), pinch zoom and pan, keyboard with modifiers, explicit clipboard send and
+   receive, the "Unencrypted connection over the Internet" sheet.
+5. Foldable-aware layout: folded = compact; unfolded = split (library + session); half-open (tabletop) =
+   session on the upper half, input surface (keys / trackpad) on the lower half. A fold or unfold never
+   drops or reconnects a session.
+6. iPad: split view, hardware keyboard and trackpad/mouse (pointer lock while a screen session has focus),
+   several windows (one session per scene) **(my call)**.
+7. Distribution through TestFlight (internal testing) now; App Store readiness tracked as a later step.
+
+## Non-goals (v1 iOS)
+
+- **The Claude / Apple assistants** (screen and terminal). The code is platform-free and will compile, but
+  it is not wired into the iOS UI in v1 **(my call, from answer 1: "ssh et VNC/ARD")**. Planned as T10.13.
+- **Status Notifications**: iOS gives an app no persistent background probe; status dots are refreshed
+  only while the app is in the foreground **(my call)**.
+- **Session History window**: the records are still written (local store) and read by the Mac's history
+  only on that Mac (the history store is local per device). An iOS History list is a follow-up **(my call)**.
+- **Menu Bar Extra, Sparkle, System Shortcut Tap, the AppKit tab bridge, Help/What's New windows** (Help
+  may come later as a sheet).
+- **Background sessions**: iOS suspends the app a few seconds after it leaves the foreground; sessions and
+  forwards are closed cleanly and reconnected on return (see Lifecycle). No VoIP/audio background tricks.
+- **Reading `~/.ssh`**: there is none on iOS. Keys come from iCloud Keychain (imported on the Mac) or are
+  imported from the Files app.
+- **Schema changes**: none. Any future need follows the CloudKit rules (additive, optional or defaulted).
+
+## Anti-goals (a failure even if it "works")
+
+- A session that reconnects (or worse, re-asks for a password) because the user folded or unfolded the
+  phone.
+- Reading the user's clipboard without a tap: iOS shows its "Allow Paste" banner on every programmatic
+  read; RemoteDeck reads the pasteboard only on an explicit "Send clipboard" action.
+- A stuck modifier or a stuck mouse button on the remote machine after the app goes to the background.
+- Any change to the macOS app's behaviour, its tests or its release pipeline as a side effect of the port.
+
+## What the codebase already gives (measured 2026-12-07)
+
+- `RFBKit`, `SSHKit` (with the vendored Citadel / swift-nio-ssh and their pinned remote deps), `ClaudeKit`
+  and `GhosttyVT` **build for the iOS Simulator unchanged** once `.iOS` is added to `platforms`
+  (`xcodebuild build -destination 'generic/platform=iOS Simulator'`). The libghostty-vt 1.0.0 XCFramework
+  ships `ios-arm64` and `ios-arm64-simulator` slices.
+- `RemoteDeckCore` fails only on `KeychainStore.processHasKeychainAccessGroup`
+  (`SecTaskCreateFromSelf`, `SecTaskCopyValueForEntitlement` are macOS-only). On iOS the app always has
+  its keychain access group and always uses the data-protection keychain; the file-keychain fallback, the
+  legacy queries and the launch migration (`LocalPasswordMigration`) are macOS-only.
+- App layer: `Library`, `Assistant`, `Discovery`, `Onboarding`, `Help`, `Localization` import no AppKit.
+  The model files that do use it only for a few symbols: `SessionManager` (`NSApplication`
+  `willTerminate`, `NSWorkspace` sleep/wake notifications), `TerminalSessionModel` (`NSWorkspace.open`
+  in the `URLOpening` default), `TerminalSurface` (`NSView`, `NSScreen` scale), `TerminalTheme`
+  (`NSColor`, `NSFont`), `LibrarySync` (`NSApplication.didBecomeActive`), `ReachabilityMonitor`,
+  `SessionHistoryModel`, `FileTransferModel`, `SSHFolderAccess` (panels).
+- UIKit 27.1 has a public hinge API: `UIHingeInteraction` delivers `UIHinge` (`status`: unknown / closed /
+  partiallyOpen / fullyOpen, `angle`). Xcode 27.1 ships an "iPhone Duo" simulator device type.
+
+## Architecture
+
+### Targets **(my call)**
+
+- `project.yml` gains an iOS application target **`RemoteDeckMobile`** (product name "RemoteDeck",
+  universal iPhone + iPad, deployment target **iOS 26.0**; the hinge adapter is `@available(iOS 27.1, *)`)
+  and a hosted test target **`RemoteDeckMobileTests`**.
+- Source layout: the platform-free app-layer folders are compiled into both app targets through
+  XcodeGen `sources` lists (no move of files, no new package): `Library`, `Discovery`, `Onboarding`,
+  `Localization`, `Sync` (once decoupled), the `Session` and `SSH` models. iOS-only code lives in
+  `RemoteDeckMobile/` (`App`, `Views`, `Session` UIKit views, `Terminal` UIKit view, `Input`, `Fold`).
+  macOS-only code stays where it is, excluded from the iOS target by path.
+- A later extraction into a `RemoteDeckAppCore` package stays possible but is not needed for v1; the
+  `sources` lists are the cheaper first step (the hosted macOS tests keep running unchanged).
+
+### Decoupling the shared models (T10.2)
+
+- `AppLifecycleEvents` (protocol, injected into `SessionManager`, `LibrarySync`): `willTerminate`,
+  `willSleep`, `didWake`, `didBecomeActive`. macOS: `NSApplication` / `NSWorkspace` notifications (today's
+  behaviour); iOS: `scenePhase` (`.background` → `willSleep` path, `.active` → `didWake` path).
+- `TerminalSurface.view` becomes a `PlatformView` typealias (`NSView` / `UIView`); the backing scale comes
+  from the surface, not `NSScreen`.
+- `TerminalTheme` / `TerminalFonts` keep `CGColor` and `CTFont` only (CoreText and CoreGraphics exist on
+  both); `NSFontManager` family listing moves behind `#if os(macOS)` (iOS lists bundled + system fonts).
+- `URLOpening`, the file panels (`FileTransferPanels`, `KeyFilePicking`, `HistoryExporting`) are already
+  protocols: iOS gets `UIApplication.open` / `SFSafariViewController`, `UIDocumentPickerViewController`
+  and a share sheet.
+- `SSHFolderAccessing` gets an iOS implementation that is always "no folder" (keys come from the
+  Keychain or a Files import).
+- **Done criterion:** the macOS app and every macOS test suite build and pass **unchanged**; the shared
+  sources compile in the iOS target.
+
+### Screen session on iOS
+
+- `FramebufferUIView`: `UIView` backed by `CAMetalLayer`, the same texture upload path as
+  `FramebufferView` (the redraw state `FramebufferRedrawState` is shared), `CADisplayLink`, paused when the
+  scene is not active.
+- Input: `TouchInputController` → RFBKit `InputTranslator` / `InputSender` (pure, shared).
+  - Trackpad mode (default): one finger moves a remote cursor relatively, tap = click, two-finger tap =
+    right click, two-finger drag = scroll, tap-and-drag = drag, pinch = local zoom, three-finger drag (or
+    two-finger when zoomed) = pan.
+  - Direct mode (toggle): the touch point is the pointer.
+  - Keyboard: a `UIKeyInput` first responder for the soft keyboard; an accessory row with sticky ⌃ ⌥ ⌘ ⇧,
+    Esc, Tab, arrows, and a "keys" menu (Ctrl-Alt-Del equivalents, F-keys). Hardware keyboard through
+    `pressesBegan/Ended` (key codes → keysyms with the per-kind modifier profile), never stuck keys: every
+    held key and button is released on `willResignActive`.
+  - iPad pointer: `UIPointerInteraction` with the system pointer hidden over the framebuffer, pointer lock
+    (`prefersPointerLocked`) while the session has focus.
+- Clipboard: no polling. A toolbar "Send clipboard" reads `UIPasteboard` on tap (system paste control
+  where available); remote cut text is offered as "Copy remote clipboard" (written only on tap) **(my call)**.
+
+### Terminal on iOS
+
+- `TerminalUIView`: the CoreText drawing of `TerminalView` (glyph runs, cursor, selection) extracted into a
+  shared `TerminalRenderer` drawing into a `CGContext`; a `UIView` host and the existing `NSView` host.
+- Input: `UIKeyInput` + `UITextInputTraits` (no autocorrect, no smart quotes, ASCII-capable), the
+  accessory row (Esc, Tab, Ctrl sticky, arrows, `|`, `~`, `/`, `-`), hardware keyboard through
+  `TerminalKeyTranslator` (made platform-neutral: it takes key + modifiers, not an `NSEvent`).
+- Selection: long press, drag handles, edit menu Copy; paste on the edit menu (an explicit tap).
+- Forwards: started as on the Mac; "Open" uses an in-app `SFSafariViewController` so the app stays in the
+  foreground (Safari would suspend RemoteDeck and kill the listener).
+- SFTP: upload through `UIDocumentPickerViewController` (security-scoped URLs), download into the app's
+  temporary folder, then the export picker.
+- Keys: `sshKey.<id>` items are already synchronizable (iCloud Keychain): a machine created on the Mac
+  with an imported key works on the phone without action. "Import Key…" uses the Files picker. Trusted
+  host keys are per device (`UserDefaultsTrustedHostKeys`): the Host Key Sheet appears once on the phone.
+
+### Lifecycle and network
+
+- `scenePhase` `.background`: the `suspendForSleep` path of `SessionManager` (stop assistant, release
+  input, close records, close sockets), inside a `beginBackgroundTask` grace; `.active`: `resumeAfterWake`
+  (automatic reconnect, one attempt, `SessionResilience` rules, non-interactive Keychain reads). The last
+  frame stays under the "Reconnecting…" overlay.
+- Local Network privacy: on iOS **every** connection to a LAN address (not only Bonjour) needs the
+  permission; a first Connect may wait on the prompt. Denied → the "blocked" state with a Settings link.
+  `NSLocalNetworkUsageDescription` and `NSBonjourServices` in the iOS Info.plist.
+- Reachability: status dots only while foreground (`ReachabilityMonitor` started on `.active`, stopped on
+  `.background`), no notifications.
+
+### Foldable layout (Duo)
+
+- `FoldPosture` (pure, shared, tested): `posture(status:angle:size:)` → `.folded` (outer screen),
+  `.flat` (unfolded), `.tabletop` (partially open, angle in a range, landscape hinge) and `.unknown`.
+- `HingeObserver`: a thin `UIHingeInteraction` adapter (`@available(iOS 27.1, *)`), publishing the
+  posture to SwiftUI; on other devices posture comes from the size class only.
+- Layout: compact width → `NavigationStack` (library → session full screen); regular width →
+  `NavigationSplitView` (library sidebar + session); tabletop → session above the hinge, input surface
+  (accessory keys + trackpad pad for a screen session, keys for a terminal) below.
+- Sessions live in `SessionManager`, never in a view: a fold/unfold only re-lays out the same
+  `FramebufferUIView` / `TerminalUIView` (the terminal resizes its grid: one `resize` to the shell).
+
+### Signing, identifiers, distribution
+
+- Same App ID family as the Mac **(my call, Vincent confirms in the portal)**: `fr.vincentlauriat.remotedeck`
+  (Release) and `….dev` (Debug), with the iOS platform enabled on the existing App IDs, the **same** iCloud
+  container `iCloud.fr.vincentlauriat.remotedeck` and the same keychain group
+  `$(AppIdentifierPrefix)fr.vincentlauriat.remotedeck`: the library and the synchronizable passwords and
+  keys are shared with the Macs. Never let automatic signing create another App ID or container.
+- Entitlements (iOS): iCloud (CloudKit, that container), keychain access group, `aps-environment`
+  (CloudKit push), no `network.*` (not a sandbox entitlement on iOS).
+- `PrivacyInfo.xcprivacy` (required-reason APIs: UserDefaults, file timestamps, system boot time if used),
+  `ITSAppUsesNonExemptEncryption` declared (SSH and TLS are standard encryption; the answer and any export
+  documentation are Vincent's to confirm in App Store Connect).
+- `Scripts/release-ios.sh`: `xcodebuild archive` (Release, generic iOS), export with an App Store Connect
+  method, upload (`xcrun altool --upload-app` or `-exportArchive` with `destination upload`), using the
+  App Store Connect API key the Mac pipeline already uses. Internal TestFlight needs no review.
+
+## Testing
+
+- Packages: `xcodebuild test -scheme <Pkg> -destination 'platform=iOS Simulator,name=iPhone Duo'` for
+  RFBKit, SSHKit, ClaudeKit, RemoteDeckCore, GhosttyVT in addition to `swift test` on macOS.
+- Shared models: the existing macOS hosted suites unchanged; the platform-free suites (Library, Session,
+  Terminal, Discovery, Sync, Resilience, Localization) also compiled into `RemoteDeckMobileTests`.
+- iOS-only: `FoldPostureTests` (pure), `TouchInputControllerTests` (gesture → RFB events, no stuck
+  buttons), `AccessoryKeysTests`, `TerminalUIKeyTests`, lifecycle tests (`.background` → clean close,
+  `.active` → one reconnect) with the fakes already used on macOS.
+- Demo: `-LibraryDemo list | editor | session | ssh | discovery | public` on iOS (same fake connections,
+  no network), screenshots with `xcrun simctl io booted screenshot`; rendering tests for the terminal and
+  the framebuffer view.
+- Live (Vincent, on the Duo): SSH to the Raspberry Pi, ARD to a Mac, VNC to the Anthropic container,
+  fold/unfold/tabletop with a live session, Local Network prompt, background → foreground reconnect.
+
+## Risks
+
+- **Hinge in the simulator**: if the iPhone Duo simulator cannot drive the hinge, the tabletop posture is
+  verified only on the device (T10.11); the pure mapping is unit-tested either way.
+- **Shared-source sprawl**: `#if os(...)` must stay at the edges (adapters), never inside model logic;
+  review checks it.
+- **Keychain behaviour across platforms**: synchronizable items written by the Mac's data-protection
+  keychain must read on iOS with the same service/account/group; verified live early (T10.3).
+- **App Review (later)**: a remote-desktop app needs a reachable demo server for the reviewer and a clear
+  privacy policy; tracked in T10.12.

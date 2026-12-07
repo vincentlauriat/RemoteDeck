@@ -97,6 +97,15 @@ SF Pro (system font) only; SF Mono for hosts, ports and logs.
 - **Error:** red banner/inline text with an action.
 - **Success:** green check for the connection test; clipboard syncs show nothing.
 
+## iOS and iPadOS (post-1.0)
+
+- System look: SwiftUI lists and forms, SF Symbols, system accent; Dynamic Type everywhere except the terminal grid and the framebuffer.
+- Touch targets ≥ 44 pt (the macOS 28 pt rule above does not apply on iOS); accessory key rows 44 pt high, keys ≥ 44 pt wide.
+- Terminal: JetBrains Mono (bundled), default size 13 pt on the folded Duo / iPhone, 14 pt unfolded / iPad; the theme follows Settings › Terminal.
+- Screen session: the remote framebuffer edge to edge, toolbar auto-hidden after 3 s, a soft remote-cursor indicator in trackpad mode.
+- Duo tabletop: the hinge line is never crossed by content; the lower half uses the `.bar` material.
+- App icon: the same drawing rendered at iOS sizes (single 1024 + dark and tinted variants).
+
 ## Required assets
 
 - App icon: drawn by `Scripts/make-icon.swift` (every macOS size into `AppIcon.appiconset`): the macOS Big Sur+ rounded square on Apple's 824/1024 grid with a soft shadow, deep blue gradient (#284A96 → #0E1A3C), a light display on a short aluminium stand whose screen is a teal-to-indigo desktop (#36C4D6 → #2E70E8 → #3A3EC4) with a small window and a white pointer outlined in navy; at 16 px it reads as a monitor with a pointer. The DMG background (`Scripts/make-dmg-background.swift`, 540 × 380) is near-white with the same blue as the arrow between the app and Applications, and the hint "Drag RemoteDeck to Applications to install it". The landing page (`docs/index.html`) uses the icon's #2E70E8 as accent with white text on it.
