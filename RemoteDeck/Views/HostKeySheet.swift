@@ -45,7 +45,7 @@ struct HostKeySheet: View {
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(settings.t("host_key_remembered"))
+            Text(settings.t(Self.rememberedKey))
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
             HStack {
@@ -68,5 +68,16 @@ struct HostKeySheet: View {
     /// `host:port`, with an IPv6 literal in brackets.
     private var hostAndPort: String {
         prompt.host.contains(":") ? "[\(prompt.host)]:\(prompt.port)" : "\(prompt.host):\(prompt.port)"
+    }
+}
+
+extension HostKeySheet {
+    /// Trusted keys are per device: "on this Mac", or "on this device" on iPhone and iPad.
+    static var rememberedKey: String {
+        #if os(iOS)
+        "host_key_remembered_device"
+        #else
+        "host_key_remembered"
+        #endif
     }
 }

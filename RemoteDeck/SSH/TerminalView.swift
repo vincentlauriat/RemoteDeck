@@ -54,8 +54,11 @@ final class TerminalView: NSView, @preconcurrency NSTextInputClient {
 
     /// First responder in the key window: a filled cursor. (Tests that draw offscreen set
     /// `focusOverride`.)
-    var isFocused: Bool { focusOverride ?? (window?.isKeyWindow == true && window?.firstResponder === self) }
+    var hasTerminalFocus: Bool { focusOverride ?? (window?.isKeyWindow == true && window?.firstResponder === self) }
     var focusOverride: Bool?
+
+    /// Pixels per point of the window's screen (the engine's cell size in pixels).
+    var displayScale: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
 
     func themeChanged() {
         layer?.backgroundColor = surface?.theme.background.cgColor
