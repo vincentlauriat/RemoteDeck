@@ -11,7 +11,7 @@ import PackageDescription
 // collide on a case-insensitive volume.
 let package = Package(
     name: "GhosttyVT",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS(.v15), .iOS("26.0")],
     products: [
         .library(name: "GhosttyEngine", targets: ["GhosttyEngine"]),
     ],

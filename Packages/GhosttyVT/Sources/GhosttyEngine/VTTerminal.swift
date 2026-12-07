@@ -452,7 +452,17 @@ public final class VTTerminal {
             // The event borrows the text: encode while the buffer is alive, then clear it.
             ghostty_key_event_set_utf8(event, GhosttyString(ptr: buffer.baseAddress, len: buffer.count))
             defer { ghostty_key_event_set_utf8(event, GhosttyString(ptr: nil, len: 0)) }
-            return Self.encode { buf, cap, written in ghostty_key_encoder_encode(encoder, event, buf, cap, written) }
+            let bytes = Self.encode { buf, cap, written in ghostty_key_encoder_encode(encoder, event, buf, cap, written) }
+            #if os(macOS)
+            return bytes
+            #else
+            // libghostty-vt treats ⌘ (super) as a non-text modifier only in its macOS build: the iOS
+            // build types the key's text for a ⌘ chord. Match macOS (T10.1): a ⌘ chord whose
+            // encoding is just its text sends nothing; an escape sequence reporting ⌘ (Kitty
+            // keyboard protocol) is kept.
+            if key.mods.contains(.command), !text.isEmpty, bytes == text { return [] }
+            return bytes
+            #endif
         }
     }
 
