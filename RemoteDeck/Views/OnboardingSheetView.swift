@@ -18,7 +18,7 @@ struct OnboardingSheetView: View {
             buttons
                 .padding(20)
         }
-        .frame(width: 520, height: 400)
+        .sheetFrame(width: 520, height: 400)
         // Esc is "Later" on the first two pages. The last page has no cancel action: Esc does
         // nothing there, the user picks "Not now". Closing the sheet otherwise counts as Later
         // (LibraryView's onDismiss); quitting the app before the end shows it again next launch.

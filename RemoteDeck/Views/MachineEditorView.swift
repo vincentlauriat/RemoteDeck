@@ -2,6 +2,12 @@ import SwiftUI
 import RemoteDeckCore
 import SSHKit
 
+/// A request to open the Machine Editor; the model is built once, when the request is made.
+struct EditorRequest: Identifiable {
+    let id = UUID()
+    let model: MachineEditorModel
+}
+
 /// Machine Editor sheet (AppFlow › Machine Editor, DesignBrief › Machine Editor): kind first,
 /// inline red errors under the fields, Test next to Save, Esc cancels, ⌘S saves. SSH machines
 /// (DesignBrief › Machine Editor, SSH) show the authentication method and the port forwards instead of
@@ -38,6 +44,8 @@ struct MachineEditorView: View {
                         }
                         .font(.system(size: 12, design: .monospaced))
                         .autocorrectionDisabled()
+                        #if os(macOS)
+                        // iOS has no `~/.ssh` folder to import from (AppFlow › iOS: keys come from Files).
                         if model.kind == .ssh {
                             Button(settings.t("editor_import_config")) {
                                 Task { await model.openConfigImport() }
@@ -46,11 +54,12 @@ struct MachineEditorView: View {
                             .controlSize(.small)
                             folderProblemText
                         }
+                        #endif
                         if model.hostIsPublicAddress {
                             // T5.3 H1: a public IP literal; the session asks again at connect time.
                             Label(settings.t("editor_public_host"), systemImage: "exclamationmark.shield.fill")
                                 .font(.system(size: 11))
-                                .foregroundStyle(Color(nsColor: .systemOrange))
+                                .foregroundStyle(.orange)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -120,13 +129,18 @@ struct MachineEditorView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle(settings.t("field_watch"), isOn: $model.isWatched)
                         // Notifications not allowed (or off in Settings): said here, the dot works anyway.
-                        if model.isWatched { NotificationPermissionNotice() }
+                        #if os(macOS)
+                        if model.isWatched { NotificationPermissionNotice() }   // no Status Notifications on iOS
+                        #endif
                     }
                 }
 
+                #if os(macOS)
+                // Step 11 adapts the remote Mac to this Mac's window; iOS sessions never do (T10.5).
                 if model.showsResolutionSettings {
                     resolutionSection
                 }
+                #endif
 
                 if model.showsScreenSettings {
                     Section(settings.t("editor_section_session")) {
@@ -149,7 +163,7 @@ struct MachineEditorView: View {
             footer
                 .padding(20)
         }
-        .frame(width: 460)
+        .sheetFrame(width: 460)
         .onDisappear { model.cancelTest() }
         .sheet(item: sheetBinding) { sheet in
             sheetView(sheet)

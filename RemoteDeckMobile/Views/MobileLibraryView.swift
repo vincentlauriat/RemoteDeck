@@ -1,0 +1,279 @@
+import SwiftUI
+import SwiftData
+import RemoteDeckCore
+
+/// The Library on iOS (AppFlow › Library on iOS): the Mac's sections (Favorites, groups, ungrouped)
+/// in a `NavigationSplitView`, which collapses to a stack on a compact width (iPhone, Duo folded) and
+/// shows the list beside the machine on a regular width (Duo unfolded, iPad). The Machine Editor,
+/// Discovery Panel, Onboarding Sheet and Settings are the Mac's views, presented as sheets.
+struct MobileLibraryView: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(SessionManager.self) private var sessions
+    @Environment(ReachabilityMonitor.self) private var reachability
+    @Environment(StatusNotificationRouter.self) private var notificationRouter
+    @Query private var machines: [Machine]
+    @Query private var groups: [MachineGroup]
+    @Bindable var model: MachineLibraryModel
+    let app: AppComposition
+
+    @State private var editorRequest: EditorRequest?
+    @State private var discoveryRequest: DiscoveryRequest?
+    /// The row whose "Add" closed the Discovery Panel: the editor opens once the panel is gone.
+    @State private var pendingDiscovered: DiscoveredMachine?
+    @State private var onboarding: OnboardingModel?
+    /// The model of the sheet on screen, kept until its dismissal (`onboarding` is nil by then).
+    @State private var presentedOnboarding: OnboardingModel?
+    @State private var showsSettings = false
+    @State private var showsSessionsPending = false
+    @State private var pendingDelete: Machine?
+
+    var body: some View {
+        NavigationSplitView {
+            sidebar
+                .navigationTitle(settings.t("app_name"))
+                .toolbar { toolbar }
+        } detail: {
+            NavigationStack { detail }
+        }
+        .searchable(text: $model.searchText, prompt: settings.t("search_placeholder"))
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let storeError = app.storeError { storeBanner(storeError) }
+        }
+        .sheet(item: $onboarding, onDismiss: onboardingDismissed) { model in
+            OnboardingSheetView(model: model) { _ in onboarding = nil }
+                .interactiveDismissDisabled()
+        }
+        .sheet(item: $discoveryRequest, onDismiss: openPendingDiscovered) { request in
+            DiscoveryPanelView(model: request.model, libraryKeys: Set(machines.map(\.normalizedKey))) { found in
+                pendingDiscovered = found
+                discoveryRequest = nil
+            }
+        }
+        .sheet(item: $editorRequest) { request in
+            NavigationStack {
+                MachineEditorView(model: request.model) { saved in model.selection = saved.id }
+            }
+        }
+        .sheet(isPresented: $showsSettings) {
+            NavigationStack {
+                SettingsView(apiKeyChecker: app.apiKeyChecker, appleStatus: app.appleStatus)
+                    .navigationTitle(settings.t("settings_title"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(settings.t("mobile_done")) { showsSettings = false }
+                        }
+                    }
+            }
+        }
+        .confirmationDialog(
+            settings.t("delete_confirm_title", pendingDelete?.name ?? ""),
+            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+            titleVisibility: .visible,
+            presenting: pendingDelete
+        ) { machine in
+            Button(settings.t("delete_button"), role: .destructive) { model.delete(machine) }
+            Button(settings.t("cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(settings.t("delete_confirm_message"))
+        }
+        .alert(settings.t("mobile_sessions_pending_title"), isPresented: $showsSessionsPending) {
+            Button(settings.t("ok")) {}
+        } message: {
+            Text(settings.t("mobile_sessions_pending_message"))
+        }
+        .alert(settings.t("error_title"), isPresented: alertBinding) {
+            Button(settings.t("ok")) { dismissAlerts() }
+        } message: {
+            Text(alertMessage)
+        }
+        .onChange(of: notificationRouter.pending, initial: true) { openFromNotification() }
+        .onAppear {
+            if onboarding == nil {
+                onboarding = app.onboardingLaunch.makeModel(settings: settings,
+                                                            authorizer: app.notificationAuthorizer)
+                presentedOnboarding = onboarding
+            }
+            #if DEBUG
+            if LibraryDemo.opensEditor { openEditor(for: machines.sorted { $0.name < $1.name }.first) }
+            if LibraryDemo.opensDiscovery { openDiscovery() }
+            if LibraryDemo.showsSync { showsSettings = true }
+            #endif
+        }
+    }
+
+    // MARK: List
+
+    private var sections: [LibrarySection] {
+        MachineLibraryModel.sections(machines: machines, groups: groups, query: model.searchText, t: settings.t)
+    }
+
+    private var sidebar: some View {
+        List(selection: $model.selection) {
+            ForEach(sections) { section in
+                Section(section.title) {
+                    ForEach(section.machines) { machine in
+                        NavigationLink(value: machine.id) {
+                            MachineRowView(machine: machine, isConnecting: sessions.isConnecting(machine.id),
+                                           status: status(of: machine))
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button(settings.t("delete"), role: .destructive) { pendingDelete = machine }
+                            Button(settings.t("edit")) { openEditor(for: machine) }
+                        }
+                        .contextMenu {
+                            Button(settings.t("connect")) { connect(machine) }
+                                .disabled(!machine.canConnect)
+                            Button(settings.t("edit")) { openEditor(for: machine) }
+                            Button(settings.t("delete"), role: .destructive) { pendingDelete = machine }
+                        }
+                    }
+                }
+            }
+        }
+        .overlay {
+            if machines.isEmpty {
+                emptyLibrary
+            } else if sections.allSatisfy(\.machines.isEmpty) && !model.searchText.isEmpty {
+                ContentUnavailableView.search(text: model.searchText)
+            }
+        }
+    }
+
+    private var emptyLibrary: some View {
+        ContentUnavailableView {
+            Label(settings.t("empty_library_title"), systemImage: "desktopcomputer")
+        } actions: {
+            Button(settings.t("empty_library_add")) { openEditor(for: nil) }
+                .buttonStyle(.borderedProminent)
+            Button(settings.t("empty_library_discover")) { openDiscovery() }
+        }
+    }
+
+    // MARK: Detail
+
+    @ViewBuilder
+    private var detail: some View {
+        if let machine = machine(model.selection) {
+            ScrollView {
+                MachineDetailView(machine: machine, status: status(of: machine),
+                                  onConnect: { connect(machine) }, onEdit: { openEditor(for: machine) })
+            }
+            .navigationTitle(machine.name)
+            .navigationBarTitleDisplayMode(.inline)
+        } else {
+            ContentUnavailableView(
+                settings.t("no_selection_title"),
+                systemImage: "sidebar.left",
+                description: Text(settings.t("no_selection_desc"))
+            )
+        }
+    }
+
+    // MARK: Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button { showsSettings = true } label: {
+                Label(settings.t("settings_title"), systemImage: "gearshape")
+            }
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button { openDiscovery() } label: {
+                Label(settings.t("discover"), systemImage: "antenna.radiowaves.left.and.right")
+            }
+            Button { openEditor(for: nil) } label: {
+                Label(settings.t("add_machine"), systemImage: "plus")
+            }
+        }
+    }
+
+    // MARK: Actions
+
+    private func machine(_ id: UUID?) -> Machine? {
+        guard let id else { return nil }
+        return machines.first { $0.id == id }
+    }
+
+    private func openEditor(for machine: Machine?, discovered: DiscoveredMachine? = nil) {
+        guard onboarding == nil else { return }
+        editorRequest = EditorRequest(model: MachineEditorModel(
+            machine: machine, context: model.context, passwords: model.passwords,
+            tester: app.tester, defaultSharedClipboard: settings.defaultSharedClipboard, discovered: discovered,
+            publicConsents: model.publicConsents, ssh: model.ssh, sshTester: app.sshTester,
+            keyPicker: AppPanels.keyFilePicker()
+        ))
+    }
+
+    private func openDiscovery() {
+        guard discoveryRequest == nil, editorRequest == nil, onboarding == nil else { return }
+        discoveryRequest = DiscoveryRequest(model: app.makeDiscovery())
+    }
+
+    /// As on the Mac: dismissed without a button counts as Later; after the last page, Discovery opens.
+    private func onboardingDismissed() {
+        guard let model = presentedOnboarding else { return }
+        presentedOnboarding = nil
+        model.later()
+        if model.opensDiscovery { openDiscovery() }
+    }
+
+    private func openPendingDiscovered() {
+        guard let found = pendingDiscovered else { return }
+        pendingDiscovered = nil
+        openEditor(for: nil, discovered: found)
+    }
+
+    /// Sessions arrive in T10.4 (terminal) and T10.5 (screen): until then Connect says so and opens no
+    /// session (the Machine Editor's Test and Discovery do reach the network, as on the Mac).
+    private func connect(_ machine: Machine) {
+        guard machine.canConnect else { return }
+        showsSessionsPending = true
+    }
+
+    private func status(of machine: Machine) -> StatusPresentation {
+        reachability.presentation(machineID: machine.id, isWatched: machine.isWatched)
+    }
+
+    private func openFromNotification() {
+        guard let request = notificationRouter.take(), let machine = machine(request.machineID) else { return }
+        model.selection = machine.id
+    }
+
+    // MARK: Banner and alerts
+
+    private func storeBanner(_ error: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(settings.t("store_error_title")).font(.subheadline.weight(.semibold))
+                Text(settings.t("store_banner")).font(.footnote)
+            }
+            Spacer()
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.orange.opacity(0.12))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(error)
+    }
+
+    private var alertBinding: Binding<Bool> {
+        Binding(
+            get: { model.deleteWarning != nil || model.deleteError != nil },
+            set: { if !$0 { dismissAlerts() } }
+        )
+    }
+
+    private var alertMessage: String {
+        if let warning = model.deleteWarning { return settings.t("delete_keychain_warning", warning.description) }
+        if let error = model.deleteError { return settings.t("delete_failed", error) }
+        return ""
+    }
+
+    private func dismissAlerts() {
+        model.deleteWarning = nil
+        model.deleteError = nil
+    }
+}

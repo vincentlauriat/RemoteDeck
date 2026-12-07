@@ -33,7 +33,7 @@ struct DiscoveryPanelView: View {
             }
             .padding(12)
         }
-        .frame(width: 420, height: 360)
+        .sheetFrame(width: 420, height: 360)
         .onAppear { model.start() }
         .onDisappear { model.stop() }
     }

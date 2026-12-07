@@ -7,6 +7,9 @@
 //   ./Scripts/make-icon.swift preview <output.png>   one 1024 x 1024 render, to look at
 //   ./Scripts/make-icon.swift all [<appiconset dir>]  every macOS size + Contents.json
 //                                                     (default: RemoteDeck/Assets.xcassets/AppIcon.appiconset)
+//   ./Scripts/make-icon.swift ios [<appiconset dir>]  the iOS app's single 1024 icon (T10.3): the same art
+//                                                     full bleed (iOS masks the corners), opaque, no alpha
+//                                                     (default: RemoteDeckMobile/Assets.xcassets/AppIcon.appiconset)
 //
 // Each PNG is drawn into a bitmap of exactly the target pixel size (never lockFocus, whose size
 // follows the screen's backing scale).
@@ -24,7 +27,7 @@ func roundedRect(_ rect: CGRect, _ radius: CGFloat) -> CGPath {
     CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
 }
 
-func renderIcon(pixels: Int) -> Data {
+func renderIcon(pixels: Int, fullBleed: Bool = false) -> Data {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
                                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
@@ -33,16 +36,25 @@ func renderIcon(pixels: Int) -> Data {
     NSGraphicsContext.current = context
     let ctx = context.cgContext
     // Every coordinate below is on the 1024 grid; y grows upward (Core Graphics).
-    let scale = CGFloat(pixels) / 1024
-    ctx.scaleBy(x: scale, y: scale)
+    if fullBleed {
+        // iOS: the 824 tile fills the canvas; the system draws the corners.
+        let scale = CGFloat(pixels) / 824
+        ctx.scaleBy(x: scale, y: scale)
+        ctx.translateBy(x: -100, y: -100)
+    } else {
+        let scale = CGFloat(pixels) / 1024
+        ctx.scaleBy(x: scale, y: scale)
+    }
     ctx.setShouldAntialias(true)
     ctx.interpolationQuality = .high
 
     // 1. The rounded square: 824 x 824 centred, radius 185 (Apple's macOS icon grid), shadow below.
     let tile = CGRect(x: 100, y: 100, width: 824, height: 824)
-    let tilePath = roundedRect(tile, 185)
+    let tilePath = fullBleed ? CGPath(rect: tile, transform: nil) : roundedRect(tile, 185)
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 28, color: color(0, 0, 0, 0.30))
+    if !fullBleed {
+        ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 28, color: color(0, 0, 0, 0.30))
+    }
     ctx.addPath(tilePath)
     ctx.setFillColor(color(16, 30, 66))
     ctx.fillPath()
@@ -134,7 +146,13 @@ func renderIcon(pixels: Int) -> Data {
     ctx.strokePath()
 
     NSGraphicsContext.restoreGraphicsState()
-    return rep.representation(using: .png, properties: [:])!
+    guard fullBleed else { return rep.representation(using: .png, properties: [:])! }
+    // App Store icons carry no alpha channel: redraw into an opaque RGB bitmap.
+    let opaque = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+                           space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                           bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    opaque.draw(rep.cgImage!, in: CGRect(x: 0, y: 0, width: pixels, height: pixels))
+    return NSBitmapImageRep(cgImage: opaque.makeImage()!).representation(using: .png, properties: [:])!
 }
 
 // macOS AppIcon slots: (point size, scale) → file name and pixel size.
@@ -166,7 +184,20 @@ case "all":
     try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
         .write(to: dir.appendingPathComponent("Contents.json"))
     print("✓ Contents.json (\(images.count) images) in \(dir.path)")
+case "ios":
+    let root = URL(fileURLWithPath: args[0]).deletingLastPathComponent().deletingLastPathComponent()
+    let dir = args.count >= 3 ? URL(fileURLWithPath: args[2])
+        : root.appendingPathComponent("RemoteDeckMobile/Assets.xcassets/AppIcon.appiconset")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    try renderIcon(pixels: 1024, fullBleed: true).write(to: dir.appendingPathComponent("icon_ios_1024.png"))
+    let json: [String: Any] = [
+        "images": [["filename": "icon_ios_1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"]],
+        "info": ["author": "xcode", "version": 1],
+    ]
+    try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
+        .write(to: dir.appendingPathComponent("Contents.json"))
+    print("✓ icon_ios_1024.png (1024 x 1024, opaque) in \(dir.path)")
 default:
-    FileHandle.standardError.write(Data("usage: make-icon.swift preview <output.png> | all [<appiconset dir>]\n".utf8))
+    FileHandle.standardError.write(Data("usage: make-icon.swift preview <output.png> | all [<appiconset dir>] | ios [<appiconset dir>]\n".utf8))
     exit(64)
 }

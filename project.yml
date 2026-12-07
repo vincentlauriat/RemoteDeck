@@ -36,6 +36,10 @@ schemes:
         RemoteDeckMobile: all
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - RemoteDeckMobileTests
   RemoteDeck:
     build:
       targets:
@@ -62,6 +66,7 @@ targets:
         excludes:
           - "**/*.entitlements"
           - "Info.plist"
+          - "**/.omc/**"   # agent hook state written in the working directory, never a resource
     dependencies:
       - package: RFBKit
       - package: RemoteDeckCore
@@ -143,13 +148,26 @@ targets:
       - path: RemoteDeckMobile
         excludes:
           - "Info.plist"
+          - "**/*.entitlements"
+          - "**/.omc/**"
       - path: RemoteDeck
         excludes:
           - "**/*.entitlements"
           - "Info.plist"
           - "Assets.xcassets"
+          - "**/.omc/**"
           - "RemoteDeckApp.swift"
-          - "Views/**"
+          # Views shared with iOS: the rest of Views/ is the macOS window layout (T10.3 keeps its own
+          # iOS screens in RemoteDeckMobile/Views).
+          - "Views/LibraryView.swift"
+          - "Views/SessionWindowView.swift"
+          - "Views/TerminalSessionView.swift"
+          - "Views/AssistantPanelView.swift"
+          - "Views/TerminalAssistantPanelView.swift"
+          - "Views/SessionHistoryView.swift"
+          - "Views/MenuBarContentView.swift"
+          - "Views/HelpWindowView.swift"
+          - "Views/FileTransferSheet.swift"
           - "Updates/**"
           - "**/*+macOS.swift"
           - "Session/FramebufferView.swift"
@@ -183,6 +201,10 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: Apple Development
         DEVELOPMENT_TEAM: KFLACS69T9
+        # The Mac's container, push and keychain group (TRD › Sync): the library, passwords and SSH keys
+        # reach the iPhone through the same iCloud container and synchronizable keychain items.
+        CODE_SIGN_ENTITLEMENTS: RemoteDeckMobile/RemoteDeckMobile.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       configs:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: fr.vincentlauriat.remotedeck.dev
@@ -202,6 +224,46 @@ targets:
           - _rfb._tcp
           - _net-assistant._udp
         NSLocalNetworkUsageDescription: "RemoteDeck looks for Macs with Screen Sharing or Remote Management on your local network, and connects to the machines you add."
+        # iCloud Sync on iOS (T10.3, `CloudSyncEntitlement`): YES in a signed build, which always carries
+        # RemoteDeckMobile.entitlements; NO when built with CODE_SIGNING_ALLOWED=NO (no entitlements,
+        # where a CKContainer would trap), so that build keeps sync off.
+        RemoteDeckCodeSigned: "$(CODE_SIGNING_ALLOWED)"
+        # NSPersistentCloudKitContainer learns of remote changes through silent pushes.
+        UIBackgroundModes:
+          - remote-notification
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        "UISupportedInterfaceOrientations~ipad":
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+
+  # iOS hosted tests (T10.3): the iOS seams only; the shared models are tested on macOS. Run unsigned
+  # (CODE_SIGNING_ALLOWED=NO): in memory, sync off, never the Keychain or the network.
+  RemoteDeckMobileTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: RemoteDeckMobileTests
+    dependencies:
+      - target: RemoteDeckMobile
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fr.vincentlauriat.remotedeck.mobiletests
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: Apple Development
+        DEVELOPMENT_TEAM: KFLACS69T9
+      configs:
+        Debug:
+          TEST_HOST: $(BUILT_PRODUCTS_DIR)/RemoteDeck Dev.app/RemoteDeck Dev
+          BUNDLE_LOADER: $(TEST_HOST)
 
   RemoteDeckTests:
     type: bundle.unit-test

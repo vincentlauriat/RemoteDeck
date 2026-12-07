@@ -39,7 +39,7 @@ struct SettingsView: View {
             Section { TerminalAppearanceSettings() }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 680)
+        .sheetFrame(width: 480, height: 680)
     }
 
     private var general: some View {
@@ -77,6 +77,8 @@ struct SettingsView: View {
             }
             .onAppear { sync.refreshAccountStatus() }
 
+            // No assistant nor Status Notifications in iOS v1 (AppFlow › iOS › Settings).
+            #if os(macOS)
             // Clé API Anthropic (Keychain, compte `anthropic.apiKey`) : un brouillon, enregistré seulement
             // par « Enregistrer » après le préfixe et la requête de test (APIKeyEditorModel).
             // Settings › Assistant: the provider of the Assistant Panel. The key rows only for Claude;
@@ -122,6 +124,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                 NotificationPermissionNotice(showsAuthorized: true)
             }
+            #endif
 
             Section(settings.t("settings_about")) {
                 Text(settings.t("settings_about_text"))
@@ -131,7 +134,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 600)
+        .sheetFrame(width: 480, height: 600)
     }
 
     static func titleKey(_ provider: AssistantProvider) -> String {
@@ -172,7 +175,7 @@ private struct ThirdPartyNoticesView: View {
             }
         }
         .padding(20)
-        .frame(width: 620, height: 520)
+        .sheetFrame(width: 620, height: 520)
     }
 }
 
