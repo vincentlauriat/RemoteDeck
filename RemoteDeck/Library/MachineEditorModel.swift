@@ -78,6 +78,21 @@ final class MachineEditorModel {
     /// Rows of the Port forwards list (`addForward` / `removeForward`).
     var portForwards: [PortForward]
 
+    // MARK: Remote resolution (Mac only, schema V4; `MachineEditorResolution.swift`)
+
+    /// "Adapt to this window": turning it on preselects the SSH machine whose host matches.
+    var adaptsRemoteResolution: Bool {
+        didSet {
+            resetTest()
+            if adaptsRemoteResolution, resolutionSSHMachineID == nil { resolutionSSHMachineID = matchingSSHMachineID }
+        }
+    }
+    var resolutionSSHMachineID: UUID? { didSet { resetTest() } }
+    /// The SSH machines of the Library, by name: the picker's choices.
+    let sshMachineChoices: [SSHMachineChoice]
+    /// The Test's probe of the SSH machine (lists the modes, changes nothing).
+    var resolutionProbe: ResolutionProbeState = .idle
+
     // MARK: State
 
     /// Field errors from the last Save / Test (cleared as the user edits the field).
@@ -123,6 +138,9 @@ final class MachineEditorModel {
     @ObservationIgnored let ssh: SSHServices
     @ObservationIgnored let sshTester: any SSHTester
     @ObservationIgnored let keyPicker: any KeyFilePicking
+    /// The resolution option's Test probe; nil: no probe.
+    @ObservationIgnored let remoteDisplay: (any RemoteDisplayAdjusting)?
+    @ObservationIgnored var probeTask: Task<Void, Never>?
     /// The imported key's text, from "Import Key…" until Save; never in the store nor logged.
     @ObservationIgnored var pendingKeyText: String?
     /// The passphrase given for `pendingKeyText` on Save, and whether to remember it.
@@ -171,7 +189,9 @@ final class MachineEditorModel {
          tester: any ConnectionTester, defaultSharedClipboard: Bool, discovered: DiscoveredMachine? = nil,
          publicConsents: any PublicAddressConsents = InMemoryPublicAddressConsents(),
          ssh: SSHServices = .inMemory(), sshTester: any SSHTester = DisabledSSHTester(),
-         keyPicker: any KeyFilePicking = NoKeyFilePicker()) {
+         keyPicker: any KeyFilePicking = NoKeyFilePicker(),
+         remoteDisplay: (any RemoteDisplayAdjusting)? = nil) {
+        self.remoteDisplay = remoteDisplay
         self.publicConsents = publicConsents
         self.ssh = ssh
         self.sshTester = sshTester
@@ -200,6 +220,12 @@ final class MachineEditorModel {
         sshAuth = machine?.sshAuth ?? .password
         sshKeyFileName = machine?.sshKeyFileName ?? ""
         portForwards = machine?.portForwards ?? []
+        adaptsRemoteResolution = machine?.adaptsRemoteResolution ?? false
+        resolutionSSHMachineID = machine?.resolutionSSHMachineID
+        sshMachineChoices = ((try? context.fetch(FetchDescriptor<Machine>())) ?? [])
+            .filter { $0.kindValue == .ssh && $0.id != machine?.id }
+            .map { SSHMachineChoice(id: $0.id, name: $0.name, host: $0.host) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         if machine == nil, let discovered {
             kind = discovered.kind
             name = String(discovered.name.prefix(MachineValidator.maxNameLength))
@@ -289,7 +315,8 @@ final class MachineEditorModel {
         return MachineDraft(name: name.trimmingCharacters(in: .whitespacesAndNewlines), kind: kind,
                             host: trimmedHost, port: port, username: effectiveUsername,
                             sshAuth: sshAuth, sshKeyFileName: fileName.isEmpty ? nil : fileName,
-                            portForwards: cleanedForwards)
+                            portForwards: cleanedForwards, adaptsRemoteResolution: adaptsRemoteResolution,
+                            resolutionSSHMachineID: resolutionSSHMachineID)
     }
 
     /// Runs MachineValidator (name, host, port, username, duplicate `host:port`) and the group
@@ -298,7 +325,8 @@ final class MachineEditorModel {
     func validate() -> Bool {
         let machines = (try? context.fetch(FetchDescriptor<Machine>())) ?? []
         let existingKeys = Dictionary(machines.map { ($0.id, $0.normalizedKey) }, uniquingKeysWith: { first, _ in first })
-        var found = validator.validate(draft, existingKeys: existingKeys, editingID: editing?.id)
+        let sshIDs = Set(machines.filter { $0.kindValue == .ssh }.map(\.id))
+        var found = validator.validate(draft, existingKeys: existingKeys, editingID: editing?.id, sshMachineIDs: sshIDs)
         if groupChoice == .new {
             let names = Dictionary(groups.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
             found += validator.validateGroupName(newGroupName, existingNames: names)
@@ -365,6 +393,11 @@ final class MachineEditorModel {
             machine.sshAuth = draft.sshAuth
             machine.sshKeyFileName = draft.sshKeyFileName
             machine.portForwards = draft.portForwards
+        }
+        // Likewise the remote resolution option, Mac (ARD) only.
+        if draft.kind == .macARD {
+            machine.adaptsRemoteResolution = draft.adaptsRemoteResolution
+            machine.resolutionSSHMachineID = draft.resolutionSSHMachineID
         }
         // Orders duplicates when iCloud Sync merges them (T4.3): the last edit, on any Mac, wins.
         machine.modifiedAt = .now
@@ -436,6 +469,7 @@ final class MachineEditorModel {
         testGeneration += 1
         let generation = testGeneration
         testState = .testing
+        startResolutionProbe(generation: generation)
         if kind == .ssh {
             testTask = Task { [weak self] in
                 guard let outcome = await self?.runSSHTest(port: port, generation: generation) else { return }
@@ -465,9 +499,10 @@ final class MachineEditorModel {
 
     /// A field the test used changed: drop the result and any running attempt.
     func resetTest() {
-        guard testState != .idle || testTask != nil else { return }
+        guard testState != .idle || testTask != nil || resolutionProbe != .idle else { return }
         cancelTest()
         testState = .idle
+        resolutionProbe = .idle
     }
 
     private func finishTest(_ outcome: TestConnectionState, generation: Int) {
@@ -482,6 +517,9 @@ final class MachineEditorModel {
         testGeneration += 1
         testTask?.cancel()
         testTask = nil
+        probeTask?.cancel()
+        probeTask = nil
+        if resolutionProbe == .probing { resolutionProbe = .idle }
         dismissTestPrompts()
         if testState == .testing { testState = .idle }
     }

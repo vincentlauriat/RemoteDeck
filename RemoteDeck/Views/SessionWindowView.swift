@@ -132,7 +132,10 @@ struct SessionWindowView: View {
             })
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if let failure = session.failure { banner(failure, session: session) }
+            VStack(spacing: 0) {
+                if let failure = session.failure { banner(failure, session: session) }
+                if let notice = session.resolutionNotice { resolutionNotice(notice, session: session) }
+            }
         }
         .toolbar { toolbar(session) }
         .inspector(isPresented: $showsAssistant) {
@@ -225,6 +228,7 @@ struct SessionWindowView: View {
     private func overlayText(_ overlay: SessionModel.Overlay, session: SessionModel) -> String {
         switch overlay {
         case .connecting: settings.t("session_connecting", session.target.name)
+        case .adaptingResolution: settings.t("session_adapting_resolution")
         case .reconnecting: settings.t("session_reconnecting", session.target.name)
         case .waitingForNetwork: settings.t("session_waiting_network")
         }
@@ -271,6 +275,24 @@ struct SessionWindowView: View {
         .background(.background)
     }
 
+    /// The remote resolution could not be adapted (or restored): one line, the session goes on.
+    private func resolutionNotice(_ notice: RemoteResolutionNotice, session: SessionModel) -> some View {
+        HStack(spacing: 8) {
+            Rectangle().fill(.orange).frame(width: 3)
+            Image(systemName: "rectangle.dashed").foregroundStyle(.orange)
+            Text(notice.message(settings.t))
+                .font(.system(size: 12))
+                .lineLimit(2)
+            Spacer()
+            Button(settings.t("resolution_notice_dismiss")) { session.dismissResolutionNotice() }
+        }
+        .padding(.trailing, 12)
+        .frame(minHeight: 28)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(.orange.opacity(0.10))
+        .background(.background)
+    }
+
     /// AppFlow: "Edit credentials" opens the Machine Editor; saving retries.
     private func editCredentials(_ session: SessionModel) {
         guard let machine = try? manager.context.fetch(FetchDescriptor<Machine>(
@@ -279,7 +301,7 @@ struct SessionWindowView: View {
             machine: machine, context: manager.context, passwords: manager.passwords,
             tester: manager.tester, defaultSharedClipboard: settings.defaultSharedClipboard,
             publicConsents: manager.publicConsents, ssh: manager.ssh, sshTester: manager.sshTester,
-            keyPicker: AppPanels.keyFilePicker()))
+            keyPicker: AppPanels.keyFilePicker(), remoteDisplay: manager.resolution?.adjuster))
     }
 
     // MARK: Toolbar
@@ -309,6 +331,17 @@ struct SessionWindowView: View {
             }
             .keyboardShortcut("s", modifiers: [.command, .option])
             .help(settings.t(session.scalingMode == .fit ? "session_scaling_to_actual" : "session_scaling_to_fit"))
+            if let mode = session.adaptedMode {
+                // The remote display runs in a mode chosen for this window until it closes.
+                Menu {
+                    Button(settings.t("session_restore_resolution")) { session.restoreResolutionNow() }
+                } label: {
+                    Label(mode.sizeText, systemImage: "rectangle.arrowtriangle.2.inward")
+                        .labelStyle(.titleAndIcon)
+                }
+                .font(.system(size: 11, weight: .medium))
+                .help(settings.t("session_resolution_help"))
+            }
             if session.isOverPublicInternet {
                 // T5.3 H1: systemOrange, DesignBrief › Session Window.
                 Label(settings.t("session_public_badge"), systemImage: "exclamationmark.shield.fill")

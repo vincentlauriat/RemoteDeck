@@ -83,6 +83,10 @@ struct SessionTarget: Equatable, Sendable {
     var sshAuth: SSHAuthMethod = .password
     var sshKeyFileName: String?
     var portForwards: [PortForward] = []
+    /// Mac (ARD) only: adapt the remote display to this Mac's screen over SSH, through the SSH
+    /// machine `resolutionSSHMachineID` (design: 2026-12-07-remote-resolution-design.md).
+    var adaptsRemoteResolution = false
+    var resolutionSSHMachineID: UUID?
 
     /// A target from fields not saved yet (the Machine Editor's Test).
     init(machineID: UUID, name: String, kind: MachineKind, host: String, port: Int, username: String?,
@@ -109,6 +113,8 @@ struct SessionTarget: Equatable, Sendable {
         sshAuth = machine.sshAuth
         sshKeyFileName = machine.sshKeyFileName
         portForwards = machine.portForwards
+        adaptsRemoteResolution = machine.adaptsRemoteResolution
+        resolutionSSHMachineID = machine.resolutionSSHMachineID
     }
 
     /// ⌘ and ⌥ per machine kind (TRD › Input): Mac ARD → Alt/Meta, VNC and Anthropic VM → X11 Super/Alt.
@@ -259,6 +265,8 @@ final class SessionModel {
     /// What covers the remote screen; the view picks the words.
     enum Overlay: Equatable {
         case connecting
+        /// "Adapting the resolution…": the remote display is being switched before the connection.
+        case adaptingResolution
         case reconnecting
         case waitingForNetwork
     }
@@ -348,6 +356,22 @@ final class SessionModel {
 
     /// The current attempt was started by the session itself (after a drop, the network back, wake).
     private(set) var isAutomaticAttempt = false
+
+    // MARK: Remote resolution
+
+    /// Adapts and restores the remote display (Mac machines with the option on); nil: never.
+    @ObservationIgnored var resolution: RemoteResolutionCoordinator?
+    /// The mode the remote display was switched to for this window: the toolbar badge.
+    private(set) var adaptedMode: DisplayMode?
+    /// Why the resolution was not adapted (or restored): the line under the toolbar. Never blocks.
+    private(set) var resolutionNotice: RemoteResolutionNotice?
+    /// The adaptation runs before the connection opens.
+    private(set) var isAdaptingResolution = false
+    /// This window's claim on the display, once it asked for an adaptation: its close gives it back
+    /// and restores (a no-op without a ledger entry).
+    @ObservationIgnored private(set) var resolutionHold: ResolutionHold?
+    /// The adaptation went through (adapted, or nothing to change): Retry does not run it again.
+    @ObservationIgnored private var resolutionSettled = false
     /// This Mac has a network path (`SessionManager`); no automatic attempt starts without one.
     @ObservationIgnored var isNetworkAvailable: @MainActor () -> Bool = { true }
     @ObservationIgnored private let resilience: SessionResilience
@@ -400,7 +424,7 @@ final class SessionModel {
 
     var overlay: Overlay? {
         switch phase {
-        case .connecting: isAutomaticAttempt ? .reconnecting : .connecting
+        case .connecting: isAdaptingResolution ? .adaptingResolution : isAutomaticAttempt ? .reconnecting : .connecting
         case .connected: isPathLost ? .waitingForNetwork : nil
         case .waiting(.network): .waitingForNetwork
         case .waiting: .reconnecting
@@ -452,9 +476,21 @@ final class SessionModel {
         self.connection = connection
         // A fresh chain: a share stuck on the previous (frozen) peer must not hold this one up.
         clipboardSend = nil
+        isAdaptingResolution = false
+        let adapting = adaptResolutionIfNeeded(automatic: automatic, generation: generation)
         // Untyped closures: a typed-throws `Task` closure crashes the Swift 6.4 compiler (RFBKit note).
-        let opening = Task {
-            try await connection.connect(credentials: credentials, timeout: Self.openTimeout,
+        let opening = Task { [weak self] in
+            // The remote display switches before the RFB connection opens (design › Where it runs). A
+            // close meanwhile stops the wait at once (the remote job ends on its own, then restores).
+            if let adapting {
+                let adaptStart = self?.clock.uptime()
+                await withTaskCancellationHandler { await adapting.value } onCancel: { adapting.cancel() }
+                self?.excludeAdaptationTime(since: adaptStart, generation: generation)
+            }
+            // A session closed or stopped meanwhile never connects.
+            let isCurrent = self.map { $0.generation == generation && $0.phase == .connecting } ?? false
+            if Task.isCancelled || !isCurrent { throw RFBError.cancelled }
+            return try await connection.connect(credentials: credentials, timeout: Self.openTimeout,
                                          allowsPublicInternet: allowsPublicInternet)
         }
         self.opening = opening
@@ -643,6 +679,96 @@ final class SessionModel {
         self.systemShortcutsAvailable = systemShortcutsAvailable
     }
 
+    // MARK: Remote resolution
+
+    /// A user's attempt on a Mac with the option on, in a window that did not adapt yet: the
+    /// adaptation, which the open waits for. Automatic attempts skip it (the mode is already set).
+    private func adaptResolutionIfNeeded(automatic: Bool, generation: Int) -> Task<Void, Never>? {
+        guard !automatic, !resolutionSettled, target.kind == .macARD, target.adaptsRemoteResolution,
+              let resolution else { return nil }
+        let hold = resolutionHold ?? ResolutionHold(machineID: target.machineID)
+        resolutionHold = hold
+        isAdaptingResolution = true
+        resolutionNotice = nil
+        let adaptation = resolution.adapt(target, hold: hold)
+        // The job's own end, even after the attempt stopped waiting (budget spent, sleep): the window
+        // always knows when the display is lowered.
+        Task { [weak self] in
+            let outcome = await adaptation.job.value
+            self?.adaptJobEnded(outcome)
+        }
+        return Task { [weak self] in
+            let waited = await withTaskCancellationHandler { await adaptation.wait.value } onCancel: { adaptation.wait.cancel() }
+            self?.adaptWaitEnded(waited, generation: generation)
+        }
+    }
+
+    /// What the attempt `generation` waited for; nil (cancelled) changes nothing.
+    private func adaptWaitEnded(_ outcome: AdaptOutcome?, generation: Int) {
+        guard generation == self.generation, phase != .closed else { return }
+        isAdaptingResolution = false
+        guard let outcome else { return }
+        switch outcome {
+        case .adapted(let mode):
+            adaptedMode = mode
+            resolutionSettled = true
+        case .unchanged:
+            resolutionSettled = true
+        case .failed(let failure):
+            // The job may have ended first (`adaptJobEnded`): a success it reported stays.
+            if adaptedMode == nil { resolutionNotice = .notAdapted(failure) }
+        }
+    }
+
+    /// The remote job ended, whether or not an attempt still waits for it.
+    private func adaptJobEnded(_ outcome: AdaptOutcome) {
+        guard phase != .closed else { return }
+        switch outcome {
+        case .adapted(let mode):
+            adaptedMode = mode
+            resolutionSettled = true
+            if case .notAdapted? = resolutionNotice { resolutionNotice = nil }
+        case .unchanged:
+            resolutionSettled = true
+            if case .notAdapted? = resolutionNotice { resolutionNotice = nil }
+        case .failed(let failure):
+            // The attempt gave up waiting ("took too long"): the real reason replaces it.
+            if resolutionNotice == .notAdapted(.timedOut) { resolutionNotice = .notAdapted(failure) }
+        }
+    }
+
+    /// The adaptation is not part of "click to first frame" (`SessionRecord.connectMillis`).
+    private func excludeAdaptationTime(since start: TimeInterval?, generation: Int) {
+        guard let start, generation == self.generation else { return }
+        startUptime += clock.uptime() - start
+    }
+
+    /// Toolbar › "Restore Resolution Now": the original mode back, the session kept (its framebuffer
+    /// follows if the server sends a DesktopSize, else at the next reconnect).
+    func restoreResolutionNow() {
+        guard let resolution, adaptedMode != nil else { return }
+        let restoring = resolution.restore(target.machineID)
+        Task { [weak self] in
+            let outcome = await restoring.value
+            guard let self else { return }
+            switch outcome {
+            case .restored, .nothingToRestore:
+                self.adaptedMode = nil
+                self.resolutionNotice = nil
+            case .failed(let failure):
+                self.resolutionNotice = .notRestored(failure)
+            case .abandoned(let failure):
+                // Dropped for good: the badge goes, the reason stays.
+                self.adaptedMode = nil
+                self.resolutionNotice = .notRestored(failure)
+            }
+        }
+    }
+
+    func dismissResolutionNotice() {
+        resolutionNotice = nil
+    }
+
     // MARK: Stop
 
     /// The window is closing (Disconnect, Cancel, close button): `beginClose`, then the ordered
@@ -667,6 +793,10 @@ final class SessionModel {
         assistant?.sessionEnded()
         phase = .closed
         publicAddressConsent = nil
+        // Queued now, before any window reopened on this machine queues its adapt; it runs after any
+        // adaptation still running for this Mac. The ledger keeps the job if it fails (retried at
+        // launch or at the next connect).
+        if let resolutionHold { resolution?.release(resolutionHold) }
         guard wasRunning else { return nil }
         finishRecord(outcome: wasConnecting ? .cancelled : nil, bytes: nil)
         return record

@@ -47,6 +47,7 @@ It is a native SwiftUI + AppKit app with its own RFB/VNC protocol library (Apple
 | 🐚 **Terminal Assistant** | The assistant in an SSH terminal tab (`⌘K`): Claude or Apple on device reads the terminal as text, explains it and proposes one command at a time, typed only after your Confirm; it waits for you on a password prompt; Copy on each command, and "Ask Assistant About Selection" quotes selected terminal text into the prompt (never sent on its own) |
 | 🔔 **Status Notifications** | A notification when a watched machine goes offline or comes back |
 | 📊 **Session History** | Local log of sessions with a 30-day summary and CSV export: the clock button in the Library toolbar, Window › Session History (`⌘Y`) or the Menu Bar Extra, which also offers quick connect |
+| 📐 **Remote resolution** | For a Mac with a huge or ultra-wide screen: over an SSH machine of the Library, RemoteDeck switches the remote display (with `displayplacer`) to the mode that best fits your window before the session opens, and puts it back when the window closes, on Quit or at the next launch |
 | 🔁 **Session resilience** | One automatic reconnect after a drop, a clean stop before sleep and a reconnect after wake |
 | 🔒 **Safe by default** | App Sandbox, Hardened Runtime, a warning before any unencrypted connection over the Internet, Apple authentication required for Macs with a user name |
 | 📖 **In-app Help & What's New** | Help (`⌘?`) and *What's New…* read this README and the release notes live from GitHub and render them natively (no web view) |
@@ -192,6 +193,7 @@ Releases (maintainer): bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in
 - [x] **Step 7 — SSH machines** — terminal tabs, port forwards and SFTP file transfer, released in v1.1.0 (CloudKit Production schema deployed)
 - [x] **Step 8 — Apple on-device assistant** — released in v1.1.0; Private Cloud Compute waits for Apple's entitlement
 - [ ] **Step 9 — Terminal Assistant** — released in v1.1.0 (with copy and paste); a live check against the real Claude and Apple models pending
+- [ ] **Step 11 — Remote resolution** — adapt the remote Mac's display mode to the client window over SSH (`displayplacer`); built and tested on fakes, live check on a 5120×1440 Mac pending
 - [ ] **Screen-session File Transfer** (P2)
 
 ## Contributing

@@ -12,10 +12,14 @@ public struct MachineDraft: Equatable, Sendable {
     public var sshAuth: SSHAuthMethod
     public var sshKeyFileName: String?
     public var portForwards: [PortForward]
+    /// Mac (ARD) only: checked when `kind == .macARD`.
+    public var adaptsRemoteResolution: Bool
+    public var resolutionSSHMachineID: UUID?
 
     public init(name: String, kind: MachineKind, host: String, port: Int, username: String? = nil,
                 sshAuth: SSHAuthMethod = .password, sshKeyFileName: String? = nil,
-                portForwards: [PortForward] = []) {
+                portForwards: [PortForward] = [], adaptsRemoteResolution: Bool = false,
+                resolutionSSHMachineID: UUID? = nil) {
         self.name = name
         self.kind = kind
         self.host = host
@@ -24,6 +28,8 @@ public struct MachineDraft: Equatable, Sendable {
         self.sshAuth = sshAuth
         self.sshKeyFileName = sshKeyFileName
         self.portForwards = portForwards
+        self.adaptsRemoteResolution = adaptsRemoteResolution
+        self.resolutionSSHMachineID = resolutionSSHMachineID
     }
 
     public init(_ machine: Machine) {
@@ -31,7 +37,9 @@ public struct MachineDraft: Equatable, Sendable {
             name: machine.name, kind: machine.kindValue,
             host: machine.host, port: machine.port, username: machine.username,
             sshAuth: machine.sshAuth, sshKeyFileName: machine.sshKeyFileName,
-            portForwards: machine.portForwards
+            portForwards: machine.portForwards,
+            adaptsRemoteResolution: machine.adaptsRemoteResolution,
+            resolutionSSHMachineID: machine.resolutionSSHMachineID
         )
     }
 }
@@ -44,6 +52,8 @@ public struct MachineValidator: Sendable {
         case sshKeyFileName
         /// SSH: the machine's port forwards, checked as a list.
         case portForwards
+        /// Mac (ARD): the SSH machine that adapts the remote resolution.
+        case resolutionSSHMachine
     }
 
     public enum Reason: Equatable, Sendable {
@@ -58,6 +68,8 @@ public struct MachineValidator: Sendable {
         case invalidForwardPort
         /// Two forwards of the machine listen on the same local port.
         case duplicateLocalPort
+        /// "Adapt to this window" is on without an SSH machine of the Library to reach the Mac.
+        case resolutionSSHMachineMissing
     }
 
     public struct Issue: Equatable, Sendable {
@@ -83,10 +95,13 @@ public struct MachineValidator: Sendable {
 
     /// Checks a Machine. `existingKeys` maps every stored machine id to its
     /// `normalizedKey`; the entry for `editingID` (the machine being edited) is ignored.
+    /// `sshMachineIDs`, when given, are the SSH machines of the Library: a Mac whose remote
+    /// resolution adapts must name one of them.
     public func validate(
         _ draft: MachineDraft,
         existingKeys: [UUID: String] = [:],
-        editingID: UUID? = nil
+        editingID: UUID? = nil,
+        sshMachineIDs: Set<UUID>? = nil
     ) -> [Issue] {
         var issues: [Issue] = []
 
@@ -120,6 +135,13 @@ public struct MachineValidator: Sendable {
 
         if draft.kind == .ssh {
             issues += Self.sshIssues(draft)
+        }
+
+        if draft.kind == .macARD, draft.adaptsRemoteResolution {
+            let named = draft.resolutionSSHMachineID.map { id in sshMachineIDs?.contains(id) ?? true } ?? false
+            if !named {
+                issues.append(Issue(.resolutionSSHMachine, .resolutionSSHMachineMissing))
+            }
         }
 
         if hostValid && portValid {

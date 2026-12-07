@@ -225,6 +225,19 @@ Design: `docs/superpowers/specs/2026-12-07-ios-duo-design.md` (Vincent, 2026-12-
 
 **T10 status.** Design written 2026-12-07 (PR #52). T10.1 done 2026-12-07 on `feat/ios-t10-1-packages`: every package suite green on macOS (`swift test`) and on the iPhone Duo simulator (RFBKit 227, SSHKit 121, RemoteDeckCore 115 with 6 live keychain tests skipped, ClaudeKit 51, GhosttyVT 34); macOS app builds. T10.2 done 2026-12-07 on `feat/ios-t10-2-shared-models`: the shared models compile for iOS, macOS unchanged. Next: T10.3.
 
+## Step 11 — Remote resolution adaptation (post-1.0)
+
+Design: `docs/superpowers/specs/2026-12-07-remote-resolution-design.md` (Vincent, 2026-12-07: "fais l'option d'adaptation"; spike on minim6 the same day).
+
+| Task | Owner or agent | Inputs | Deliverable | Done criterion | Depends on |
+|---|---|---|---|---|---|
+| T11.1 SSH exec | executor | Design › SSHKit | `SSHConnection.execute` (`SSHExecResult`, 1 MiB cap, timeout) | `SSHExecTests` green; the SSHKit suite unchanged otherwise | — |
+| T11.2 Pure core + schema V4 | executor | Design › Mode choice, Remote commands, Machine Editor and data | `displayplacer list` parser, `RemoteResolution`, `DisplayPlacerScript`, `RemoteDeckSchemaV4` (`adaptsRemoteResolution`, `resolutionSSHMachineID`) | RemoteDeckCore suite green, the minim6 fixture picks 1280×800 for 1512×945 and 1600×900 for 1600×1000; `SyncSchemaTests` green | — |
+| T11.3 App integration | executor + test-engineer | Design › Where it runs | `RemoteDisplayAdjusting` (+ SSH and fake), `RemoteResolutionLedger`, `SessionModel`/`SessionManager` hooks (adapt before connect, restore after close, launch retry, ⌘Q ≤ 5 s), toolbar badge and "Restore Resolution Now", notice, Machine Editor section, `-LibraryDemo resolution` | Hosted suite green; macOS app builds | T11.1, T11.2 |
+| T11.4 Live check | Vincent | Signed Debug build, minim6 with `displayplacer` | From the MacBook: adapt, work, close → 5120×1440 back; ⌘Q during a session; kill the app → restored at next launch; display asleep at connect | Notes in `MEMORY.md`; fixes filed | T11.3 |
+
+**T11 status.** Design and spike 2026-12-07 on `feat/remote-resolution-adapt`; T11.1–T11.3 in progress.
+
 ## Traceability
 
 | Feature | Priority | Screens (AppFlow) | Entities (BackendSchema, or "—" if none stored) | Tasks |
@@ -243,3 +256,4 @@ Design: `docs/superpowers/specs/2026-12-07-ios-duo-design.md` (Vincent, 2026-12-
 | Session History | P1 | Session History View, Menu Bar Extra | SessionRecord | T4.6 |
 | SSH Machines & Terminal | P1, post-1.0 | Library Window, Machine Editor (SSH), Session Window (terminal tab), Host Key Sheet, Passphrase Sheet, File Transfer Sheet, SSH Config Import Sheet, Settings Window, Menu Bar Extra | Machine (V3: `sshAuthMethod`, `sshKeyFileName`, `portForwardsData`), PortForward, KeychainCredential (`sshKey.`, `sshPassphrase.`, `sshLocalPassphrase.`), SessionRecord (`hostKeyRejected`), AppSettings (`terminalOptionAsMeta`, `terminalFontSize`, `terminalFontFamily`, `terminalTheme`, `terminalCustomTheme`, `sshFolderBookmark`, `trustedHostKeys`) | T7.1 … T7.14 |
 | iOS / iPadOS app (iPhone Duo) | P1, post-1.0 | iOS Library, Machine Editor, Discovery, Terminal Session, Screen Session, Settings (AppFlow › iOS and iPadOS) | Machine, MachineGroup, KeychainCredential, SessionRecord, AppSettings (per device) | T10.1 … T10.13 |
+| Remote resolution adaptation | P1, post-1.0 | Machine Editor (Mac), Session Window (badge, notice, Restore Resolution Now) | Machine (V4: `adaptsRemoteResolution`, `resolutionSSHMachineID`), AppSettings (`remoteResolutionOriginal.`) | T11.1 … T11.4 |

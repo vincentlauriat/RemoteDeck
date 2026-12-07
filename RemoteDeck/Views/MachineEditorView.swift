@@ -124,6 +124,10 @@ struct MachineEditorView: View {
                     }
                 }
 
+                if model.showsResolutionSettings {
+                    resolutionSection
+                }
+
                 if model.showsScreenSettings {
                     Section(settings.t("editor_section_session")) {
                         Picker(settings.t("field_scaling"), selection: $model.scalingMode) {
@@ -362,6 +366,53 @@ struct MachineEditorView: View {
         }
     }
 
+    // MARK: Remote resolution
+
+    /// Mac (ARD) only: switch the remote display to this window's size over SSH for the session.
+    private var resolutionSection: some View {
+        Section(settings.t("editor_section_resolution")) {
+            Toggle(settings.t("field_adapt_resolution"), isOn: $model.adaptsRemoteResolution)
+            if model.adaptsRemoteResolution {
+                field(.resolutionSSHMachine) {
+                    if model.sshMachineChoices.isEmpty {
+                        note(settings.t("resolution_no_ssh_machines"))
+                    } else {
+                        Picker(settings.t("field_resolution_ssh_machine"), selection: $model.resolutionSSHMachineID) {
+                            Text(settings.t("resolution_ssh_none")).tag(UUID?.none)
+                            ForEach(model.sshMachineChoices) { choice in
+                                Text(choice.name).tag(UUID?.some(choice.id))
+                            }
+                        }
+                    }
+                }
+            }
+            note(settings.t("resolution_help"))
+            resolutionProbeStatus
+        }
+    }
+
+    @ViewBuilder
+    private var resolutionProbeStatus: some View {
+        switch model.resolutionProbe {
+        case .idle:
+            EmptyView()
+        case .probing:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text(settings.t("resolution_probe_testing")).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        case .finished(.found(let mode)):
+            Label(settings.t("resolution_probe_found", mode.sizeText), systemImage: "checkmark.circle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.green)
+        case .finished(.failed(let failure)):
+            Label(settings.t("resolution_probe_failed", failure.detail(settings.t)), systemImage: "xmark.octagon.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     @ViewBuilder
     private var testStatus: some View {
         switch model.testState {
@@ -406,6 +457,7 @@ struct MachineEditorView: View {
         case .sshKeyFileName: model.sshKeyFileName
         // Forward rows clear their own error (`clearForwardIssue`).
         case .portForwards: ""
+        case .resolutionSSHMachine: "\(model.adaptsRemoteResolution) \(model.resolutionSSHMachineID?.uuidString ?? "")"
         }
     }
 

@@ -48,6 +48,19 @@ struct SyncSchemaTests {
         #expect(RemoteDeckSchemaV3.versionIdentifier == Schema.Version(3, 0, 0))
     }
 
+    /// V4 (remote resolution) adds a defaulted flag and an optional id to Machine; both synced.
+    @Test func syncedV4PropertiesAreOptionalOrDefaulted() throws {
+        let model = try #require(NSManagedObjectModel.makeManagedObjectModel(for: RemoteDeckSchema.syncedModels))
+        let machine = try #require(model.entitiesByName["Machine"])
+        let flag = try #require(machine.attributesByName["adaptsRemoteResolution"], "Machine.adaptsRemoteResolution missing")
+        #expect(flag.isOptional || flag.defaultValue as? Bool == false)
+        let id = try #require(machine.attributesByName["resolutionSSHMachineID"], "Machine.resolutionSSHMachineID missing")
+        #expect(id.isOptional)
+        #expect(RemoteDeckSchemaV4.versionIdentifier == Schema.Version(4, 0, 0))
+        #expect(RemoteDeckMigrationPlan.schemas.count == 4)
+        #expect(RemoteDeckMigrationPlan.stages.count == 3)
+    }
+
     @Test func libraryStoreSyncsOnlyWhenGivenAContainer() {
         let none = String(describing: ModelConfiguration.CloudKitDatabase.none)
         #expect(String(describing: RemoteDeckSchema.libraryCloudKitDatabase(nil)) == none)
@@ -160,5 +173,43 @@ struct SyncSchemaTests {
         #expect(fetched.kindValue == .ssh && fetched.sshAuth == .keyInSSHFolder)
         #expect(fetched.sshKeyFileName == "id_ed25519")
         #expect(fetched.portForwards.map(\.localPort) == [8080])
+    }
+
+    /// A store written by the V3 app (SSH machines) opens as V4: fields kept, the resolution option
+    /// off and without an SSH machine; then it saves and reads back.
+    @Test func v3StoreOpensAsV4OnDisk() throws {
+        let directory = URL.temporaryDirectory.appending(path: "RemoteDeckMigrationTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let macID = UUID()
+        let sshID = UUID()
+        do {
+            let v3 = try RemoteDeckSchema.makeContainer(
+                versionedSchema: RemoteDeckSchemaV3.self,
+                syncedModels: [RemoteDeckSchemaV3.Machine.self, RemoteDeckSchemaV3.MachineGroup.self],
+                localModels: [RemoteDeckSchemaV3.SessionRecord.self, RemoteDeckSchemaV3.AssistantAction.self],
+                inMemory: false, storeDirectory: directory, cloudKitContainer: nil)
+            let context = ModelContext(v3)
+            context.insert(RemoteDeckSchemaV3.Machine(id: macID, name: "minim6", kind: .macARD, host: "minim6.local",
+                                                      username: "vincent"))
+            context.insert(RemoteDeckSchemaV3.Machine(id: sshID, name: "minim6 SSH", kind: .ssh, host: "minim6.local",
+                                                      port: 22, username: "vincent", sshAuthMethod: .keyInSSHFolder,
+                                                      sshKeyFileName: "id_ed25519"))
+            try context.save()
+        }
+
+        let v4 = ModelContext(try RemoteDeckSchema.makeContainer(storeDirectory: directory))
+        let machines = try v4.fetch(FetchDescriptor<Machine>())
+        let mac = try #require(machines.first { $0.id == macID })
+        let ssh = try #require(machines.first { $0.id == sshID })
+        #expect(mac.name == "minim6" && mac.kindValue == .macARD && mac.username == "vincent")
+        #expect(!mac.adaptsRemoteResolution && mac.resolutionSSHMachineID == nil)
+        #expect(ssh.sshAuth == .keyInSSHFolder && ssh.sshKeyFileName == "id_ed25519")
+
+        mac.adaptsRemoteResolution = true
+        mac.resolutionSSHMachineID = sshID
+        try v4.save()
+        let reopened = ModelContext(try RemoteDeckSchema.makeContainer(storeDirectory: directory))
+        let fetched = try #require(try reopened.fetch(FetchDescriptor<Machine>()).first { $0.id == macID })
+        #expect(fetched.adaptsRemoteResolution && fetched.resolutionSSHMachineID == sshID)
     }
 }
