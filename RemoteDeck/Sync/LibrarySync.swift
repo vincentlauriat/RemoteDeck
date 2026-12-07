@@ -62,6 +62,8 @@ enum CloudSyncEntitlement {
     /// iOS has no public entitlement query (`SecTask` is macOS-only), and an unsigned Simulator build
     /// has no entitlements (a `CKContainer` would trap there): the build records whether it was signed
     /// (`signedInfoKey`), and a signed iOS build always carries `RemoteDeckMobile.entitlements`.
+    /// Assumption: nobody signs the iOS app with its entitlements stripped (`CODE_SIGN_ENTITLEMENTS=` on
+    /// the command line, a re-sign without them); such a build with sync on would trap in `CKContainer`.
     static var isPresent: Bool {
         #if os(macOS)
         guard let task = SecTaskCreateFromSelf(nil),

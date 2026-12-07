@@ -77,6 +77,8 @@ struct SettingsView: View {
             }
             .onAppear { sync.refreshAccountStatus() }
 
+            // No assistant nor Status Notifications in iOS v1 (AppFlow › iOS › Settings).
+            #if os(macOS)
             // Clé API Anthropic (Keychain, compte `anthropic.apiKey`) : un brouillon, enregistré seulement
             // par « Enregistrer » après le préfixe et la requête de test (APIKeyEditorModel).
             // Settings › Assistant: the provider of the Assistant Panel. The key rows only for Claude;
@@ -122,6 +124,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                 NotificationPermissionNotice(showsAuthorized: true)
             }
+            #endif
 
             Section(settings.t("settings_about")) {
                 Text(settings.t("settings_about_text"))

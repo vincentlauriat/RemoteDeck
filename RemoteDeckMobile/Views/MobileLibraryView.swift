@@ -225,8 +225,8 @@ struct MobileLibraryView: View {
         openEditor(for: nil, discovered: found)
     }
 
-    /// Sessions arrive in T10.4 (terminal) and T10.5 (screen): until then Connect says so and opens
-    /// nothing, so no connection is ever made from the iOS app.
+    /// Sessions arrive in T10.4 (terminal) and T10.5 (screen): until then Connect says so and opens no
+    /// session (the Machine Editor's Test and Discovery do reach the network, as on the Mac).
     private func connect(_ machine: Machine) {
         guard machine.canConnect else { return }
         showsSessionsPending = true

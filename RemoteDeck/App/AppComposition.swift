@@ -300,6 +300,12 @@ final class AppComposition {
         } else {
             notificationDelegate = nil
         }
+        #if !os(macOS)
+        // iOS (T10.3): no probe at launch. Probes would open sockets (and could raise the Local Network
+        // prompt) before onboarding explains it; T10.6 starts the monitor on `.active` and stops it in
+        // the background (spec › Lifecycle and network).
+        monitorsReachability = false
+        #endif
         if monitorsReachability { reachability.start() }
     }
 }
