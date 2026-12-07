@@ -7,6 +7,8 @@ import RemoteDeckCore
 
 @main
 struct RemoteDeckApp: App {
+    /// ⌘Q waits for the remote resolution restores (`RemoteResolution+macOS.swift`).
+    @NSApplicationDelegateAdaptor(RemoteDeckAppDelegate.self) private var appDelegate
     @State private var settings: AppSettings
     @State private var library: MachineLibraryModel
     @State private var sessions: SessionManager
@@ -169,6 +171,19 @@ struct RemoteDeckApp: App {
             powerCenter = nil
         }
         #endif
+        // Remote resolution (design 2026-12-07): the ledger in the user's defaults and the real SSH
+        // adjuster, except under the hosted tests and in every demo mode (in memory, scripted).
+        let resolutionLedger: any RemoteResolutionLedger = inMemory
+            ? InMemoryRemoteResolutionLedger() : UserDefaultsRemoteResolutionLedger()
+        var adjuster: any RemoteDisplayAdjusting = inMemory
+            ? FakeRemoteDisplayAdjuster(ledger: resolutionLedger)
+            : SSHRemoteDisplayAdjuster(context: container.mainContext, resolver: ssh.resolver(passwords: passwords),
+                                       trust: ssh.trustedHostKeys, ledger: resolutionLedger)
+        #if DEBUG
+        if LibraryDemo.isEnabled { adjuster = LibraryDemo.resolutionAdjuster(ledger: resolutionLedger) }
+        #endif
+        let resolution = RemoteResolutionCoordinator(adjuster: adjuster, ledger: resolutionLedger,
+                                                     viewport: { ClientViewport.sessionWindowOnCurrentScreen() })
         let sessions = SessionManager(context: container.mainContext, passwords: passwords,
                                       tester: tester, makeConnection: makeConnection,
                                       pasteboard: pasteboard,
@@ -199,8 +214,12 @@ struct RemoteDeckApp: App {
                 case .appleOnDevice, .applePrivateCloud: makeAppleTerminalEngine()
                 }
             }, pasteboard: pasteboard)
-        })
+        }, resolution: resolution)
         _sessions = State(initialValue: sessions)
+        RemoteDeckAppDelegate.restoresBeforeQuit = { resolution.restoreAllBeforeQuit() }
+        // Restores a previous run left due (it quit too fast or crashed): never under the hosted tests
+        // or in a demo mode.
+        if !inMemory { sessions.retryPendingResolutionRestores() }
 
         // Status Notifications (T4.5). The hosted tests never probe, post or read the notification
         // setting; demo modes never touch the network or Notification Center (`-LibraryDemo watch` fakes both).

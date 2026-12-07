@@ -133,4 +133,18 @@ struct LibraryDeduplicationTests {
         // Identity and history are the survivor's own: never copied.
         #expect(survivor.id != newest.id && survivor.createdAt == early && survivor.lastConnectedAt == nil)
     }
+
+    /// The remote resolution option (V4) follows the newest copy too.
+    @MainActor
+    @Test func dedupCopiesResolutionFields() throws {
+        let context = ModelContext(try RemoteDeckSchema.makeContainer(inMemory: true))
+        let ssh = UUID()
+        let survivor = Machine(name: "minim6", kind: .macARD, host: "minim6.local", createdAt: early)
+        let newest = Machine(name: "minim6", kind: .macARD, host: "minim6.local", createdAt: late, modifiedAt: late,
+                             adaptsRemoteResolution: true, resolutionSSHMachineID: ssh)
+        context.insert(survivor)
+        context.insert(newest)
+        LibraryDeduplication.copyFields(from: newest, to: survivor)
+        #expect(survivor.adaptsRemoteResolution && survivor.resolutionSSHMachineID == ssh)
+    }
 }

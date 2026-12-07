@@ -66,6 +66,15 @@ Anthropic VM: no user field (a user name typed under another kind is not saved),
 
 Changing kind, host, port, user or password clears a Test result (and cancels a running test): it no longer applies to the fields.
 
+#### Remote resolution (Mac ARD, post-1.0, Step 11)
+
+Section "Remote resolution", Mac (ARD) kind only: toggle "Adapt to this window" and a picker of the Library's SSH machines (the one at the same host preselected), help "Needs displayplacer on the remote Mac (brew install displayplacer)".
+
+| Action | Trigger | Validation | Loading | Success | Error | Next |
+|---|---|---|---|---|---|---|
+| Turn on adaptation | Toggle | An SSH machine must be chosen (inline error under the picker on Save) | — | Saved with the machine (synced) | — | — |
+| Test connection | "Test" button, toggle on | As Save | "Testing…" | Also: "displayplacer found, display 5120×1440" (the probe lists the modes, changes nothing) | The notice texts of Session Window › Remote resolution, under the Test result | — |
+
 #### SSH machines (post-1.0)
 
 Kind "SSH": port 22 (switching kind to SSH sets 22 only if the port was never touched), user name required. The editor shows host, port, user, authentication method and the port forwards, and hides what only makes sense for screens: scaling and Shared Clipboard. Watch works as for any machine (TCP probe on the port). A Library entry has one address: the Azure VM reached directly and over Tailscale is two entries (each asks once for its host key).
@@ -105,6 +114,14 @@ Saving with another host or port forgets the old `host:port`'s trusted keys (unl
 | Switch tab | ⌘1…⌘9 / click tab | — | — | Tab shown | — | — |
 | Open Claude | Toolbar sparkle toggle (always) / ⌘K (keyboard released: while captured, ⌘K goes to the remote like every combo but ⌘1…⌘9) | — | — | Claude Assistant Panel opens with the prompt field focused, which takes the keyboard from the remote (capture off, everything held released) | No key → "Add your API key in Settings to use Claude" + "Open Settings…" | Claude Assistant Panel |
 | Disconnect | ⌘W (keyboard released) / toolbar "Disconnect" / window close button | — | — | Tab closes, SessionRecord saved | — | Library Window if no tab is left |
+
+#### Remote resolution (post-1.0, Step 11)
+
+| Action | Trigger | Validation | Loading | Success | Error | Next |
+|---|---|---|---|---|---|---|
+| Adapt | A user-started Connect (not an automatic reconnect) of a Mac with "Adapt to this window", once per window | The SSH machine exists, its host key is trusted (no sheet here) | The Connect overlay reads "Adapting the resolution…" (≤ 20 s), then "Connecting to <name>…" | Toolbar badge with the mode ("1280×800"; help "Remote resolution adapted, restored when this window closes") | Non-blocking notice under the toolbar ("Resolution not adapted: …", design › Errors shown); the session connects at the current resolution | — |
+| Restore Resolution Now | Badge menu | — | — | Original mode back, badge gone, the session stays | Notice | — |
+| Restore on close | Window close, ⌘Q (termination delayed ≤ 5 s), next launch after a crash | — | — | Original mode back on the remote Mac | Kept pending, retried at next launch or next connect of that machine | — |
 
 #### Terminal tab (SSH machines, post-1.0)
 

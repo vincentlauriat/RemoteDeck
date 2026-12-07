@@ -492,6 +492,7 @@ enum LibraryDemo {
             raspberry.group = servers
             machines.append(raspberry)
         }
+        if showsResolution { seedResolution(&machines) }
         machines.forEach(context.insert)
         try? context.save()
     }

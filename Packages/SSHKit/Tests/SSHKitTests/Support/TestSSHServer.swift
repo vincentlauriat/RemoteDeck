@@ -42,6 +42,19 @@ final class TestSSHServer: Sendable {
         /// At most this many `session` channels open at once over all connections, further opens
         /// refused (sshd's `MaxSessions`, per connection; the tests use one connection).
         var maxSessions: Int?
+        /// Answers `exec` requests: the reply to send for a command, or nil to refuse the request
+        /// (CHANNEL_FAILURE). No handler: every `exec` is refused.
+        var exec: (@Sendable (String) -> ExecReply?)?
+    }
+
+    /// What the server does for one `exec`: accepts it, sends `stdout` then `stderr`, then (unless
+    /// `hang`) EOF, the exit status when there is one, and closes the channel, like sshd.
+    struct ExecReply: Sendable {
+        var stdout = Data()
+        var stderr = Data()
+        var exitStatus: Int? = 0
+        /// Never ends the command: the channel stays open until the client closes it.
+        var hang = false
     }
 
     struct ForwardTarget: Hashable, Sendable {
@@ -76,6 +89,10 @@ final class TestSSHServer: Sendable {
         var openSessions = 0
         /// The `session` opens refused by `maxSessions`.
         var refusedSessions = 0
+        /// The command of every `exec` request, accepted or refused.
+        var execCommands: [String] = []
+        /// Whether the client closed its side (EOF) of each accepted `exec` channel, in order.
+        var execInputClosed: [Bool] = []
     }
 
     let port: UInt16
@@ -123,7 +140,7 @@ final class TestSSHServer: Sendable {
                                 guard admitted else { return child.eventLoop.makeFailedFuture(TestServerError.unsupportedChannel) }
                                 child.closeFuture.whenComplete { _ in state.withLock { $0.record.openSessions -= 1 } }
                                 return child.eventLoop.makeCompletedFuture {
-                                    try child.pipeline.syncOperations.addHandler(EchoShellHandler(state: state, sftp: configuration.sftp, user: configuration.user))
+                                    try child.pipeline.syncOperations.addHandler(EchoShellHandler(state: state, sftp: configuration.sftp, user: configuration.user, exec: configuration.exec))
                                 }
                             case .directTCPIP(let request):
                                 return openDirectTCPIP(child, request, configuration: configuration, state: state)
@@ -433,12 +450,16 @@ private final class EchoShellHandler: ChannelInboundHandler, RemovableChannelHan
     let state: TestSSHServer.Shared
     let sftp: TestSFTPOptions?
     let user: String
+    let exec: (@Sendable (String) -> TestSSHServer.ExecReply?)?
     private var line = ""
+    /// The index of this channel's accepted `exec` in `Record.execInputClosed`.
+    private var execIndex: Int?
 
-    init(state: TestSSHServer.Shared, sftp: TestSFTPOptions?, user: String) {
+    init(state: TestSSHServer.Shared, sftp: TestSFTPOptions?, user: String, exec: (@Sendable (String) -> TestSSHServer.ExecReply?)?) {
         self.state = state
         self.sftp = sftp
         self.user = user
+        self.exec = exec
     }
 
     func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
@@ -451,7 +472,36 @@ private final class EchoShellHandler: ChannelInboundHandler, RemovableChannelHan
         case let change as SSHChannelRequestEvent.WindowChangeRequest:
             send("\u{1b}[size \(change.terminalCharacterWidth) \(change.terminalRowHeight)]", context: context)
         case let request as SSHChannelRequestEvent.ExecRequest:
-            if request.wantReply { context.triggerUserOutboundEvent(ChannelFailureEvent(), promise: nil) }
+            state.withLock { $0.record.execCommands.append(request.command) }
+            guard let reply = exec?(request.command) else {
+                if request.wantReply { context.triggerUserOutboundEvent(ChannelFailureEvent(), promise: nil) }
+                return
+            }
+            // The client's EOF on its input must not close the channel before the reply is sent.
+            try? context.channel.syncOptions?.setOption(ChannelOptions.allowRemoteHalfClosure, value: true)
+            execIndex = state.withLock { value in
+                value.record.execInputClosed.append(false)
+                return value.record.execInputClosed.count - 1
+            }
+            if request.wantReply { context.triggerUserOutboundEvent(ChannelSuccessEvent(), promise: nil) }
+            // Each step after the previous one is written: a large output fills the window first.
+            let channel = context.channel
+            var written = context.eventLoop.makeSucceededVoidFuture()
+            if !reply.stdout.isEmpty { written = send(reply.stdout, type: .channel, context: context) }
+            if !reply.stderr.isEmpty {
+                written = send(reply.stderr, type: .stdErr, context: context)
+            }
+            guard !reply.hang else { return }
+            let status = reply.exitStatus
+            written.whenComplete { _ in
+                channel.close(mode: .output, promise: nil)
+                if let status {
+                    channel.triggerUserOutboundEvent(SSHChannelRequestEvent.ExitStatus(exitStatus: status), promise: nil)
+                }
+                channel.close(promise: nil)
+            }
+        case ChannelEvent.inputClosed:
+            if let execIndex { state.withLock { $0.record.execInputClosed[execIndex] = true } }
         case let request as SSHChannelRequestEvent.SubsystemRequest:
             state.withLock { $0.record.subsystemRequests.append(request.subsystem) }
             guard request.subsystem == "sftp", let sftp, let parent = context.channel.parent else {
@@ -496,6 +546,20 @@ private final class EchoShellHandler: ChannelInboundHandler, RemovableChannelHan
     private func send(_ text: String, context: ChannelHandlerContext) {
         let data = SSHChannelData(type: .channel, data: .byteBuffer(context.channel.allocator.buffer(string: text)))
         context.writeAndFlush(wrapOutboundOut(data), promise: nil)
+    }
+
+    /// In 32 KiB messages, as sshd sends them (one message must fit the peer's maximum packet).
+    private func send(_ bytes: Data, type: SSHChannelData.DataType, context: ChannelHandlerContext) -> EventLoopFuture<Void> {
+        var last = context.eventLoop.makeSucceededVoidFuture()
+        var offset = bytes.startIndex
+        while offset < bytes.endIndex {
+            let end = min(offset + 32 * 1024, bytes.endIndex)
+            let data = SSHChannelData(type: type, data: .byteBuffer(context.channel.allocator.buffer(bytes: bytes[offset ..< end])))
+            last = context.write(wrapOutboundOut(data))
+            offset = end
+        }
+        context.flush()
+        return last
     }
 }
 

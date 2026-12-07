@@ -119,6 +119,8 @@ public enum LibraryDeduplication {
         target.sshAuthMethod = source.sshAuthMethod
         target.sshKeyFileName = source.sshKeyFileName
         target.portForwardsData = source.portForwardsData
+        target.adaptsRemoteResolution = source.adaptsRemoteResolution
+        target.resolutionSSHMachineID = source.resolutionSSHMachineID
     }
 
     /// Duplicate groups, one merge per name with more than one group, in name order.

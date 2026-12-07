@@ -270,4 +270,27 @@ struct MachineValidatorTests {
         #expect(validator.validateGroupName("STRASSE", existingNames: [UUID(): "Straße"])
             == [.init(.groupName, .duplicate)])
     }
+
+    // MARK: Remote resolution (V4)
+
+    @Test func adaptingResolutionNeedsAnSSHMachine() {
+        let validator = MachineValidator()
+        var draft = MachineDraft(name: "minim6", kind: .macARD, host: "minim6.local", port: 5900, username: "vincent")
+        #expect(validator.validate(draft).isEmpty)
+        draft.adaptsRemoteResolution = true
+        #expect(validator.validate(draft) == [.init(.resolutionSSHMachine, .resolutionSSHMachineMissing)])
+        let ssh = UUID()
+        draft.resolutionSSHMachineID = ssh
+        #expect(validator.validate(draft).isEmpty)
+        #expect(validator.validate(draft, sshMachineIDs: [ssh]).isEmpty)
+        // Deleted since: no longer among the Library's SSH machines.
+        #expect(validator.validate(draft, sshMachineIDs: [UUID()])
+            == [.init(.resolutionSSHMachine, .resolutionSSHMachineMissing)])
+    }
+
+    @Test func resolutionOptionIsIgnoredForOtherKinds() {
+        var draft = MachineDraft(name: "Lab", kind: .vnc, host: "lab.local", port: 5900)
+        draft.adaptsRemoteResolution = true
+        #expect(MachineValidator().validate(draft).isEmpty)
+    }
 }

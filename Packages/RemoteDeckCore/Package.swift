@@ -9,6 +9,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "RemoteDeckCore"),
-        .testTarget(name: "RemoteDeckCoreTests", dependencies: ["RemoteDeckCore"]),
+        .testTarget(name: "RemoteDeckCoreTests", dependencies: ["RemoteDeckCore"],
+                    resources: [.copy("Fixtures")]),
     ]
 )

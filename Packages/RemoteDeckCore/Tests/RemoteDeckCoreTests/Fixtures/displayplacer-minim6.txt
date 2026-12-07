@@ -1,0 +1,108 @@
+Persistent screen id: B72ACBFC-539A-4DE8-882B-F78E90E27160
+Contextual screen id: 2
+Serial screen id: s000000
+Type: 49 inch external screen
+Resolution: 5120x1440
+Hertz: 60
+Color Depth: 8
+Scaling: off
+Origin: (0,0) - main display
+Rotation: 0
+Enabled: false
+Resolutions for rotation 0:
+  mode 0: res:800x600 hz:60 color_depth:8
+  mode 1: res:800x600 hz:60 color_depth:8 scaling:on
+  mode 2: res:800x600 hz:30 color_depth:8 scaling:on
+  mode 3: res:960x540 hz:60 color_depth:8 scaling:on
+  mode 4: res:1024x768 hz:60 color_depth:8
+  mode 5: res:1280x720 hz:60 color_depth:8
+  mode 6: res:1280x800 hz:60 color_depth:8
+  mode 7: res:1280x960 hz:60 color_depth:8
+  mode 8: res:1280x960 hz:30 color_depth:8
+  mode 9: res:1280x1024 hz:60 color_depth:8
+  mode 10: res:1344x1008 hz:60 color_depth:8
+  mode 11: res:1344x1008 hz:30 color_depth:8
+  mode 12: res:1600x900 hz:60 color_depth:8
+  mode 13: res:1600x1200 hz:60 color_depth:8
+  mode 14: res:1600x1200 hz:30 color_depth:8
+  mode 15: res:1920x540 hz:60 color_depth:8
+  mode 16: res:1920x540 hz:60 color_depth:8 scaling:on
+  mode 17: res:1920x540 hz:30 color_depth:8 scaling:on
+  mode 18: res:1920x540 hz:30 color_depth:8
+  mode 19: res:1920x1080 hz:60 color_depth:8
+  mode 20: res:1920x1080 hz:60 color_depth:8 scaling:on
+  mode 21: res:1920x1080 hz:30 color_depth:8 scaling:on
+  mode 22: res:2048x576 hz:60 color_depth:8 scaling:on
+  mode 23: res:2048x576 hz:60 color_depth:8
+  mode 24: res:2048x576 hz:30 color_depth:8 scaling:on
+  mode 25: res:2048x576 hz:30 color_depth:8
+  mode 26: res:2304x648 hz:60 color_depth:8 scaling:on
+  mode 27: res:2304x648 hz:60 color_depth:8
+  mode 28: res:2304x648 hz:30 color_depth:8 scaling:on
+  mode 29: res:2304x648 hz:30 color_depth:8
+  mode 30: res:2560x720 hz:60 color_depth:8 scaling:on
+  mode 31: res:2560x720 hz:60 color_depth:8
+  mode 32: res:2560x720 hz:30 color_depth:8 scaling:on
+  mode 33: res:2560x720 hz:30 color_depth:8
+  mode 34: res:3008x846 hz:60 color_depth:8 scaling:on
+  mode 35: res:3008x846 hz:60 color_depth:8
+  mode 36: res:3008x846 hz:30 color_depth:8 scaling:on
+  mode 37: res:3008x846 hz:30 color_depth:8
+  mode 38: res:3200x900 hz:60 color_depth:8 scaling:on
+  mode 39: res:3200x900 hz:60 color_depth:8
+  mode 40: res:3200x900 hz:30 color_depth:8
+  mode 41: res:3200x900 hz:30 color_depth:8 scaling:on
+  mode 42: res:3360x945 hz:60 color_depth:8 scaling:on
+  mode 43: res:3360x945 hz:30 color_depth:8 scaling:on
+  mode 44: res:3360x946 hz:60 color_depth:8
+  mode 45: res:3360x946 hz:30 color_depth:8
+  mode 46: res:3840x1080 hz:60 color_depth:8 scaling:on
+  mode 47: res:3840x1080 hz:60 color_depth:8
+  mode 48: res:3840x1080 hz:30 color_depth:8
+  mode 49: res:3840x1080 hz:30 color_depth:8 scaling:on
+  mode 50: res:3840x2160 hz:60 color_depth:8
+  mode 51: res:3840x2160 hz:30 color_depth:8
+  mode 52: res:4096x1152 hz:60 color_depth:8
+  mode 53: res:4096x1152 hz:30 color_depth:8
+  mode 54: res:4608x1296 hz:60 color_depth:8
+  mode 55: res:4608x1296 hz:30 color_depth:8
+  mode 56: res:5120x1440 hz:60 color_depth:8 <-- current mode
+  mode 57: res:5120x1440 hz:30 color_depth:8
+  mode 58: res:1024x768 hz:60 color_depth:8 scaling:on
+  mode 59: res:1024x768 hz:30 color_depth:8 scaling:on
+  mode 60: res:1280x960 hz:60 color_depth:8 scaling:on
+  mode 61: res:1280x960 hz:30 color_depth:8 scaling:on
+  mode 62: res:1344x1008 hz:60 color_depth:8 scaling:on
+  mode 63: res:1344x1008 hz:30 color_depth:8 scaling:on
+  mode 64: res:1600x1200 hz:60 color_depth:8 scaling:on
+  mode 65: res:1600x1200 hz:30 color_depth:8 scaling:on
+  mode 66: res:3360x946 hz:60 color_depth:8 scaling:on
+  mode 67: res:3360x946 hz:30 color_depth:8 scaling:on
+  mode 68: res:400x300 hz:60 color_depth:8 scaling:on
+  mode 69: res:512x384 hz:60 color_depth:8 scaling:on
+  mode 70: res:640x360 hz:60 color_depth:8 scaling:on
+  mode 71: res:640x400 hz:60 color_depth:8 scaling:on
+  mode 72: res:640x480 hz:60 color_depth:8 scaling:on
+  mode 73: res:640x480 hz:30 color_depth:8 scaling:on
+  mode 74: res:640x480 hz:60 color_depth:8
+  mode 75: res:640x512 hz:60 color_depth:8 scaling:on
+  mode 76: res:672x504 hz:60 color_depth:8 scaling:on
+  mode 77: res:672x504 hz:30 color_depth:8 scaling:on
+  mode 78: res:720x480 hz:60 color_depth:8
+  mode 79: res:800x450 hz:60 color_depth:8 scaling:on
+  mode 80: res:1152x324 hz:60 color_depth:8 scaling:on
+  mode 81: res:1152x324 hz:30 color_depth:8 scaling:on
+  mode 82: res:1280x360 hz:60 color_depth:8 scaling:on
+  mode 83: res:1280x360 hz:30 color_depth:8 scaling:on
+  mode 84: res:1504x423 hz:60 color_depth:8 scaling:on
+  mode 85: res:1504x423 hz:30 color_depth:8 scaling:on
+  mode 86: res:1600x450 hz:60 color_depth:8 scaling:on
+  mode 87: res:1600x450 hz:30 color_depth:8 scaling:on
+  mode 88: res:1680x473 hz:60 color_depth:8 scaling:on
+  mode 89: res:1680x473 hz:30 color_depth:8 scaling:on
+  mode 90: res:1920x540 hz:60 color_depth:8 scaling:on
+  mode 91: res:3840x1080 hz:60 color_depth:8
+
+Execute the command below to set your screens to the current arrangement. If screen ids are switching, please run `displayplacer --help` for info on using contextual or serial ids instead of persistent ids.
+
+displayplacer "id:B72ACBFC-539A-4DE8-882B-F78E90E27160 enabled:false"

@@ -40,6 +40,8 @@ final class SessionManager {
     @ObservationIgnored private let reconnectClock: any ReachabilityClock
     /// "Connect anyway" confirmations (T5.3 H1); in memory unless the app passes the UserDefaults one.
     @ObservationIgnored let publicConsents: any PublicAddressConsents
+    /// Remote resolution of Mac machines (adapt, restore, launch retry, ⌘Q); nil: never adapts.
+    @ObservationIgnored let resolution: RemoteResolutionCoordinator?
     @ObservationIgnored private let path: (any NetworkPathMonitoring)?
     @ObservationIgnored private var workspaceObservers: [any NSObjectProtocol] = []
     @ObservationIgnored private let workspaceCenter: NotificationCenter?
@@ -66,7 +68,9 @@ final class SessionManager {
          ssh: SSHServices = .inMemory(),
          makeSSHConnection: @escaping @MainActor (SessionTarget) -> any SSHSessionConnection = SessionManager.sshConnection,
          sshTester: any SSHTester = DisabledSSHTester(),
-         makeTerminalAssistant: @escaping @MainActor (TerminalSessionModel) -> TerminalAssistantModel? = { _ in nil }) {
+         makeTerminalAssistant: @escaping @MainActor (TerminalSessionModel) -> TerminalAssistantModel? = { _ in nil },
+         resolution: RemoteResolutionCoordinator? = nil) {
+        self.resolution = resolution
         self.sshTester = sshTester
         self.makeTerminalAssistant = makeTerminalAssistant
         self.publicConsents = publicConsents
@@ -161,6 +165,12 @@ final class SessionManager {
         terminals.values.forEach { $0.beginClose() }
     }
 
+    /// At launch: the remote resolutions a previous run left changed, restored once each, except on
+    /// machines that already have a session again.
+    func retryPendingResolutionRestores() {
+        resolution?.retryPendingRestores(excluding: Set(sessions.keys))
+    }
+
     /// The real connection. The port was validated (1–65535) when the machine was saved.
     nonisolated static func rfbConnection(_ target: SessionTarget) -> any SessionConnection {
         RFBConnection(host: target.host, port: UInt16(clamping: target.port))
@@ -191,6 +201,7 @@ final class SessionManager {
         openCount += 1
         session.openOrder = openCount
         session.assistant = makeAssistant(session)
+        session.resolution = resolution
         sessions[machineID] = session
         session.connect()
         return session

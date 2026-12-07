@@ -281,7 +281,8 @@ struct TerminalSessionView: View {
 
     private func overlayText(_ overlay: SessionModel.Overlay) -> String {
         switch overlay {
-        case .connecting: settings.t("session_connecting", terminal.target.name)
+        // Terminals never adapt a remote resolution: that overlay is a screen session's only.
+        case .connecting, .adaptingResolution: settings.t("session_connecting", terminal.target.name)
         case .reconnecting: settings.t("session_reconnecting", terminal.target.name)
         case .waitingForNetwork: settings.t("session_waiting_network")
         }

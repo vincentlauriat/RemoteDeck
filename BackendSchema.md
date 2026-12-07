@@ -37,6 +37,8 @@ SwiftData + CloudKit rule: every synced property is optional or has a default, a
 | sshAuthMethod | String? (`SSHAuthMethod`: `password`, `keyInSSHFolder`, `importedKey`) | no (`ssh` machines) | nil | Schema V3 (post-1.0). Computed `sshAuth: SSHAuthMethod` reads nil or an unknown value as `.password` |
 | sshKeyFileName | String? | for `keyInSSHFolder` | nil | Schema V3. Path relative to `~/.ssh` (e.g. `id_ed25519`): non-empty, not absolute (no leading `/`), no `..` component and no `/..` (the folder reader also refuses a leading `~`) |
 | portForwardsData | Data? | no | nil | Schema V3. JSON array of `PortForward`; computed `portForwards: [PortForward]` reads nil or invalid data as `[]` (representation is the builder's choice within the CloudKit rules; plan Task 7 chose an encoded field over a separate model) |
+| adaptsRemoteResolution | Bool | yes | false | Schema V4 (Step 11). `macARD` only: switch the remote display mode for the session over SSH (`displayplacer`) and restore it after |
+| resolutionSSHMachineID | UUID? | when `adaptsRemoteResolution` | nil | Schema V4. Soft link to the `ssh` Machine used to reach the Mac; a dangling id fails the adaptation (the session still connects) |
 
 Indexes: `host`, `name` (SwiftData `#Index`).
 
@@ -131,6 +133,7 @@ Terminal tabs (terminal assistant): `command` = one line typed then Return, payl
 | `sshFolderBookmark` | Data | absent (post-1.0: the app-scoped security-scoped bookmark of the user's `~/.ssh` folder, made when the user grants it; per Mac, never synced; a stale bookmark is re-created from the URL it resolves to and replaces this value, only one that no longer resolves reads as access lost) |
 | `trustedHostKeys` | `[String: [String: String]]` | empty (post-1.0: `["host:port": ["algorithm": "SHA256 fingerprint"]]`, host lowercased, algorithm = the key type (`rsa-sha2-256/512` stored as `ssh-rsa`), the host keys the user trusted on this Mac, and those `~/.ssh/known_hosts` matched (pinned); read entry by entry, a malformed value is dropped alone; per Mac, never synced; entries of a deleted machine are removed, and on a Mac that syncs the post-import sweep forgets every entry no machine uses, so a deletion made on another Mac also clears it here) |
 | `publicInternetConfirmed.<Machine.id>` | String | absent (T5.3: "Connect anyway" on the "Unencrypted connection over the Internet" sheet stores the host it was confirmed for, trimmed and lowercased; a different host counts as unconfirmed; per Mac, not synced; removed when the machine is deleted) |
+| `remoteResolutionOriginal.<Machine.id>` | Data (JSON) | absent (Step 11: the remote main display's persistent id and its original mode `{width, height, hz, colorDepth?, scaling}`, written before a mode change, never overwritten while present, removed after a restore that succeeded; pending entries are restored at launch and on ⌘Q; per Mac, never synced; removed when the machine is deleted) |
 
 `onboardingCompleted` is set to true once, when the Onboarding Sheet is finished or skipped ("Later", Esc on the first two pages, or the sheet dismissed with the Library Window); while it is false, each launch shows the sheet, so quitting the app before the sheet ends shows it again. `-LibraryDemo onboarding` shows the sheet whatever the value and never writes it.
 

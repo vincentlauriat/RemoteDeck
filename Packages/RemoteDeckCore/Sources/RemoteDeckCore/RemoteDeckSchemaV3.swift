@@ -1,9 +1,11 @@
 import Foundation
 import SwiftData
 
-/// Version 3 of the SwiftData schema (BackendSchema › Tables), the current one. V3 adds SSH machines:
+/// Version 3 of the SwiftData schema, frozen: the shape of the stores written from SSH machines until
+/// the remote resolution option, kept only so `RemoteDeckMigrationPlan` can open them (lightweight
+/// migration to V4). Never edit it; the app's models are `RemoteDeckSchemaV4`. V3 adds SSH machines:
 /// the `ssh` kind value and the optional `Machine.sshAuthMethod`, `sshKeyFileName` and
-/// `portForwardsData` (lightweight from V2; V1 and V2 stay frozen). V2 added `Machine.modifiedAt`.
+/// `portForwardsData` (lightweight from V2). V2 added `Machine.modifiedAt`.
 ///
 /// Every stored property is optional or defaulted, relationships are optional and
 /// there is no `@Attribute(.unique)`: CloudKit rules, applied to the local models too.
@@ -224,7 +226,3 @@ public enum RemoteDeckSchemaV3: VersionedSchema {
     }
 }
 
-public typealias Machine = RemoteDeckSchemaV3.Machine
-public typealias MachineGroup = RemoteDeckSchemaV3.MachineGroup
-public typealias SessionRecord = RemoteDeckSchemaV3.SessionRecord
-public typealias AssistantAction = RemoteDeckSchemaV3.AssistantAction

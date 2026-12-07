@@ -423,6 +423,7 @@ extension MachineValidator.Reason {
         case (.missingKeyFile, _), (.empty, .sshKeyFileName): return t("err_ssh_key_file")
         case (.invalidForwardPort, _), (.empty, .portForwards): return t("err_forward_port")
         case (.duplicateLocalPort, _): return t("err_forward_duplicate")
+        case (.resolutionSSHMachineMissing, _), (.empty, .resolutionSSHMachine): return t("err_resolution_ssh_machine")
         }
     }
 }
