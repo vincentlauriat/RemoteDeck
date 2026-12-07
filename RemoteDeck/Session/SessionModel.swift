@@ -475,13 +475,20 @@ final class SessionModel {
         self.connection = connection
         // A fresh chain: a share stuck on the previous (frozen) peer must not hold this one up.
         clipboardSend = nil
-        let adapting = adaptResolutionIfNeeded(automatic: automatic)
+        isAdaptingResolution = false
+        let adapting = adaptResolutionIfNeeded(automatic: automatic, generation: generation)
         // Untyped closures: a typed-throws `Task` closure crashes the Swift 6.4 compiler (RFBKit note).
-        let opening = Task {
+        let opening = Task { [weak self] in
             // The remote display switches before the RFB connection opens (design › Where it runs). A
             // close meanwhile stops the wait at once (the remote job ends on its own, then restores).
-            await withTaskCancellationHandler { await adapting?.value } onCancel: { adapting?.cancel() }
-            if Task.isCancelled { throw RFBError.cancelled }
+            if let adapting {
+                let adaptStart = self?.clock.uptime()
+                await withTaskCancellationHandler { await adapting.value } onCancel: { adapting.cancel() }
+                self?.excludeAdaptationTime(since: adaptStart, generation: generation)
+            }
+            // A session closed or stopped meanwhile never connects.
+            let isCurrent = self.map { $0.generation == generation && $0.phase == .connecting } ?? false
+            if Task.isCancelled || !isCurrent { throw RFBError.cancelled }
             return try await connection.connect(credentials: credentials, timeout: Self.openTimeout,
                                          allowsPublicInternet: allowsPublicInternet)
         }
@@ -675,22 +682,30 @@ final class SessionModel {
 
     /// A user's attempt on a Mac with the option on, in a window that did not adapt yet: the
     /// adaptation, which the open waits for. Automatic attempts skip it (the mode is already set).
-    private func adaptResolutionIfNeeded(automatic: Bool) -> Task<Void, Never>? {
+    private func adaptResolutionIfNeeded(automatic: Bool, generation: Int) -> Task<Void, Never>? {
         guard !automatic, !resolutionSettled, target.kind == .macARD, target.adaptsRemoteResolution,
               let resolution else { return nil }
         resolutionAdaptStarted = true
         isAdaptingResolution = true
         resolutionNotice = nil
-        let adapting = resolution.adapt(target)
+        let adaptation = resolution.adapt(target)
+        // The job's own end, even after the attempt stopped waiting (budget spent, sleep): the window
+        // always knows when the display is lowered.
+        Task { [weak self] in
+            let outcome = await adaptation.job.value
+            self?.adaptJobEnded(outcome)
+        }
         return Task { [weak self] in
-            let outcome = await withTaskCancellationHandler { await adapting.value } onCancel: { adapting.cancel() }
-            self?.adaptEnded(outcome)
+            let waited = await withTaskCancellationHandler { await adaptation.wait.value } onCancel: { adaptation.wait.cancel() }
+            self?.adaptWaitEnded(waited, generation: generation)
         }
     }
 
-    private func adaptEnded(_ outcome: AdaptOutcome) {
+    /// What the attempt `generation` waited for; nil (cancelled) changes nothing.
+    private func adaptWaitEnded(_ outcome: AdaptOutcome?, generation: Int) {
+        guard generation == self.generation, phase != .closed else { return }
         isAdaptingResolution = false
-        guard phase != .closed else { return }
+        guard let outcome else { return }
         switch outcome {
         case .adapted(let mode):
             adaptedMode = mode
@@ -698,8 +713,32 @@ final class SessionModel {
         case .unchanged:
             resolutionSettled = true
         case .failed(let failure):
-            resolutionNotice = .notAdapted(failure)
+            // The job may have ended first (`adaptJobEnded`): a success it reported stays.
+            if adaptedMode == nil { resolutionNotice = .notAdapted(failure) }
         }
+    }
+
+    /// The remote job ended, whether or not an attempt still waits for it.
+    private func adaptJobEnded(_ outcome: AdaptOutcome) {
+        guard phase != .closed else { return }
+        switch outcome {
+        case .adapted(let mode):
+            adaptedMode = mode
+            resolutionSettled = true
+            if case .notAdapted? = resolutionNotice { resolutionNotice = nil }
+        case .unchanged:
+            resolutionSettled = true
+            if case .notAdapted? = resolutionNotice { resolutionNotice = nil }
+        case .failed(let failure):
+            // The attempt gave up waiting ("took too long"): the real reason replaces it.
+            if resolutionNotice == .notAdapted(.timedOut) { resolutionNotice = .notAdapted(failure) }
+        }
+    }
+
+    /// The adaptation is not part of "click to first frame" (`SessionRecord.connectMillis`).
+    private func excludeAdaptationTime(since start: TimeInterval?, generation: Int) {
+        guard let start, generation == self.generation else { return }
+        startUptime += clock.uptime() - start
     }
 
     /// Toolbar › "Restore Resolution Now": the original mode back, the session kept (its framebuffer
@@ -715,6 +754,10 @@ final class SessionModel {
                 self.adaptedMode = nil
                 self.resolutionNotice = nil
             case .failed(let failure):
+                self.resolutionNotice = .notRestored(failure)
+            case .abandoned(let failure):
+                // Dropped for good: the badge goes, the reason stays.
+                self.adaptedMode = nil
                 self.resolutionNotice = .notRestored(failure)
             }
         }
@@ -763,7 +806,7 @@ final class SessionModel {
         self.opening = nil
         // Detached from the window: after any adaptation still running for this machine; the ledger
         // keeps the job if it fails (retried at launch or at the next connect).
-        if resolutionAdaptStarted { resolution?.restore(target.machineID) }
+        if resolutionAdaptStarted { resolution?.release(target.machineID) }
         if let record {
             record.bytesReceived = bytes
             save()

@@ -156,3 +156,12 @@ scripted output and exit status).
   skipped on automatic reconnect, failure connects with the notice, restore after close, ledger kept on
   failure, original never overwritten), `MachineEditorResolutionTests`, `RemoteResolutionLedgerTests`.
 - Live (Vincent, T11.4): minim6 from the MacBook and, later, from the iPhone Duo.
+
+## Review changes (2026-12-07, after the code review)
+
+- Ledger entry = original mode, screen id, SSH machine id, SSH host and port, and a failure count. Jobs are serialized per remote Mac (SSH host lowercased + port); the "already recorded" check is per physical display (`host:port/screenID`): a second Library entry for the same Mac reuses the first entry's original, and on close the **last** session holding the display restores. "Restore Resolution Now", the launch retry and ⌘Q restore unconditionally.
+- Adapt and restore are verified on the display they changed (`persistentID`), not on the main display.
+- A restore is abandoned (entry dropped, `RestoreOutcome.abandoned`) when the display is gone, when its original mode is no longer offered, or after 5 failed attempts.
+- The 20 s budget starts when the job starts (not while it waits behind the same Mac's previous job); cancellation (sleep, close) is not a timeout; a late result still updates the open session (badge, notice).
+- Every script runs as `/bin/sh -c '<script>'` (single quotes escaped), so a non-POSIX login shell works; scripts never contain `!` (tcsh history expansion) or a newline. Command timeout 25 s.
+- `SessionRecord.connectMillis` excludes the adaptation time.

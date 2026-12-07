@@ -132,6 +132,11 @@ public enum DisplayPlacerList {
         return mains.count == 1 ? mains[0] : nil
     }
 
+    /// The display `persistentID` in the list: the one an adaptation changed, main display or not.
+    public static func screen(_ text: String, persistentID: String) -> DisplayPlacerScreen? {
+        parse(text).first { $0.persistentID == persistentID }
+    }
+
     /// A persistent screen id as `displayplacer` prints it: 36 characters of `0-9`, `A-F` and `-`.
     /// The only text from the server that is ever put back into a command.
     public static func isValidScreenID(_ id: String) -> Bool {
@@ -275,7 +280,16 @@ public enum DisplayPlacerScript {
 
     /// Wakes the display (and keeps it awake 30 s, detached so the channel can close), then lists
     /// every 0.5 s until the main display is enabled, at most 10 s; `out` holds the last list.
-    static let wake = #"caffeinate -u -t 30 </dev/null >/dev/null 2>&1 & i=0; while :; do out=$("$dp" list 2>&1); if printf '%s\n' "$out" | awk '/^Persistent screen id:/{m=0} /^Origin:.*main display/{m=1} m && /^Enabled: true/{f=1} END{exit !f}'; then break; fi; i=$((i+1)); if [ "$i" -ge \#(wakeAttempts) ]; then break; fi; sleep 0.5; done"#
+    static let wake = #"caffeinate -u -t 30 </dev/null >/dev/null 2>&1 & i=0; while :; do out=$("$dp" list 2>&1); if printf '%s\n' "$out" | awk '/^Persistent screen id:/{m=0} /^Origin:.*main display/{m=1} m && /^Enabled: true/{f=1} END{exit 1-f}'; then break; fi; i=$((i+1)); if [ "$i" -ge \#(wakeAttempts) ]; then break; fi; sleep 0.5; done"#
+
+    /// `script` as one command line for the remote login shell, whatever it is (zsh, bash, fish,
+    /// tcsh…): `/bin/sh -c '<script>'`, every `'` of the script written `'\''`. The login shell only
+    /// sees single-quoted text, which none of them expands, except tcsh's `!` history and newlines:
+    /// a script with either is refused (nil). The scripts here have neither (tested).
+    public static func posixCommand(_ script: String) -> String? {
+        guard !script.contains("!"), !script.contains(where: \.isNewline) else { return nil }
+        return "/bin/sh -c '" + script.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
+    }
 
     /// Finds `displayplacer`, wakes the display, prints its list. Changes nothing.
     public static var probe: String {

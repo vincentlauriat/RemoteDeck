@@ -182,11 +182,97 @@ struct RemoteResolutionSessionTests {
         model.connect()
         await firstFrame(model, fake)
         #expect(model.resolutionNotice == .notAdapted(.timedOut))
-        // The remote job ends later; the window still restores at close, after it.
+        #expect(model.adaptedMode == nil)
+        // The remote job ends later and lowered the display: the window shows it (badge, no notice),
+        // and restores at close.
         adjuster.releaseAdapt()
+        #expect(await waitUntil { model.adaptedMode == Self.lowered })
+        #expect(model.resolutionNotice == nil)
         await model.close()
         #expect(await waitUntil { adjuster.restoreCount == 1 })
         #expect(ledger.entry(for: mac.id) == nil)
+    }
+
+    @Test func lateFailureReplacesTheTimeoutNotice() async throws {
+        coordinator.adaptBudget = .milliseconds(100)
+        adjuster.holdsAdapt = true
+        adjuster.adaptOutcome = .failed(.displayDidNotWake)
+        let fake = FakeSessionConnection(log: log)
+        let (model, _) = session([fake])
+        model.connect()
+        await firstFrame(model, fake)
+        #expect(model.resolutionNotice == .notAdapted(.timedOut))
+        adjuster.releaseAdapt()
+        #expect(await waitUntil { model.resolutionNotice == .notAdapted(.displayDidNotWake) })
+        #expect(model.adaptedMode == nil)
+        await model.close()
+    }
+
+    /// The budget runs from the job's start: waiting behind the Mac's previous job (the restore of a
+    /// window just closed, here an adapt held) never counts.
+    @Test func budgetStartsWhenTheJobStarts() async throws {
+        coordinator.adaptBudget = .milliseconds(200)
+        adjuster.holdsAdapt = true
+        let blocker = coordinator.adapt(SessionTarget(mac))
+        #expect(await waitUntil { adjuster.adaptCount == 1 })
+        let fake = FakeSessionConnection(log: log)
+        let (model, _) = session([fake])
+        model.connect()
+        try await Task.sleep(for: .milliseconds(500))   // past the budget, still queued
+        #expect(model.overlay == .adaptingResolution)
+        #expect(model.resolutionNotice == nil)
+        adjuster.releaseAdapt()
+        await firstFrame(model, fake)
+        #expect(adjuster.adaptCount == 2)
+        #expect(model.resolutionNotice == nil)
+        #expect(model.adaptedMode == Self.lowered)
+        _ = await blocker.job.value
+        await model.close()
+    }
+
+    /// Sleep during "Adapting…" cancels the wait: never reported as "took too long". The job ends on
+    /// its own, and the window still learns the display is lowered.
+    @Test func cancellationIsNotATimeout() async throws {
+        adjuster.holdsAdapt = true
+        let fake = FakeSessionConnection(log: log)
+        let (model, _) = session([fake])
+        model.connect()
+        #expect(await waitUntil { adjuster.adaptCount == 1 })
+        model.suspendForSleep()
+        #expect(await waitUntil { model.phase == .waiting(.asleep) })
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(model.resolutionNotice == nil)
+        #expect(model.overlay != .adaptingResolution)
+        #expect(!log.all.contains("connect"))
+        adjuster.releaseAdapt()
+        #expect(await waitUntil { model.adaptedMode == Self.lowered })
+        #expect(model.resolutionNotice == nil)
+        await model.close()
+    }
+
+    @Test func cancelledWaitIsNilNotTimedOut() async throws {
+        adjuster.holdsAdapt = true
+        let adaptation = coordinator.adapt(SessionTarget(mac))
+        #expect(await waitUntil { adjuster.adaptCount == 1 })
+        adaptation.wait.cancel()
+        #expect(await adaptation.wait.value == nil)
+        adjuster.releaseAdapt()
+        #expect(await adaptation.job.value == .adapted(Self.lowered))
+    }
+
+    /// "Click to first frame" leaves the adaptation out.
+    @Test func connectTimeExcludesTheAdaptation() async throws {
+        adjuster.holdsAdapt = true
+        let fake = FakeSessionConnection(log: log)
+        let (model, _) = session([fake])
+        model.connect()
+        #expect(await waitUntil { adjuster.adaptCount == 1 })
+        clock.uptime += 7
+        adjuster.releaseAdapt()
+        await firstFrame(model, fake)   // +1 s
+        let record = try #require(try context.fetch(FetchDescriptor<SessionRecord>()).first)
+        #expect(record.connectMillis == 1000)
+        await model.close()
     }
 
     @Test func unchangedModeShowsNoBadgeAndRestoresNothing() async throws {
@@ -271,10 +357,9 @@ struct RemoteResolutionSessionTests {
 
     @Test func aCrashLeftEntryIsNeverOverwritten() async throws {
         let original = DisplayMode(width: 5120, height: 1440, hz: 60, colorDepth: 8)
-        let kept = RemoteResolutionLedgerEntry(original: original, screenID: FakeRemoteDisplayAdjuster.screenID,
-                                               sshMachineID: sshID)
+        let kept = adjuster.entry(sshMachineID: sshID, original: original)
         ledger.record(kept, for: mac.id)
-        let other = RemoteResolutionLedgerEntry(original: Self.lowered, screenID: kept.screenID, sshMachineID: UUID())
+        let other = adjuster.entry(sshMachineID: UUID(), original: Self.lowered)
         #expect(ledger.record(other, for: mac.id) == kept)
         let fake = FakeSessionConnection(log: log)
         let (model, _) = session([fake])
@@ -284,15 +369,83 @@ struct RemoteResolutionSessionTests {
         await model.close()
     }
 
+    // MARK: Two Library entries, one Mac
+
+    /// Two entries for the same remote Mac (same SSH machine): one display. Closing one while the
+    /// other is open drops only its entry; the last one to close restores.
+    @Test func lastSessionOnTheDisplayRestores() async throws {
+        let twin = Machine(name: "minim6 (IP)", kind: .macARD, host: "192.168.1.6", username: "vincent",
+                           adaptsRemoteResolution: true, resolutionSSHMachineID: sshID)
+        context.insert(twin)
+        passwords.items[twin.id] = "s3cret"
+        let first = FakeSessionConnection(log: log)
+        let second = FakeSessionConnection(log: log)
+        let (a, _) = session([first])
+        let (b, _) = session([second], machine: twin)
+        a.connect()
+        await firstFrame(a, first)
+        b.connect()
+        await firstFrame(b, second)
+        #expect(ledger.entry(for: twin.id)?.original == ledger.entry(for: mac.id)?.original)
+        #expect(coordinator.holders == [mac.id, twin.id])
+
+        await a.close()
+        #expect(await waitUntil { ledger.entry(for: mac.id) == nil })
+        #expect(adjuster.restoreCount == 0)   // the display stays lowered for b
+        #expect(ledger.entry(for: twin.id) != nil)
+
+        await b.close()
+        #expect(await waitUntil { adjuster.restoreCount == 1 })
+        #expect(adjuster.calls.last == .restore(twin.id))
+        #expect(ledger.machineIDs.isEmpty)
+    }
+
+    /// The other entry's original is reused, never the lowered mode it left.
+    @Test func secondEntryReusesTheFirstOriginal() throws {
+        let first = UUID()
+        let second = UUID()
+        let original = DisplayMode(width: 5120, height: 1440, hz: 60, colorDepth: 8)
+        ledger.record(adjuster.entry(sshMachineID: sshID, original: original), for: first)
+        let recorded = ledger.recordAdaptation(adjuster.entry(sshMachineID: sshID, original: Self.lowered), for: second)
+        #expect(recorded.original == original)
+        // Another display (another Mac) is left alone.
+        let elsewhere = ledger.recordAdaptation(adjuster.entry(sshMachineID: UUID(), original: Self.lowered), for: UUID())
+        #expect(elsewhere.original == Self.lowered)
+    }
+
     // MARK: Coordinator
+
+    /// A restore that keeps failing is dropped after `maxRestoreFailures` tries, not retried forever.
+    @Test func restoreFailingForGoodIsDropped() async throws {
+        adjuster.restoreOutcome = .failed(.notInstalled(host: "minim6.local"))
+        ledger.record(adjuster.entry(sshMachineID: sshID), for: mac.id)
+        for attempt in 1..<RemoteResolutionCoordinator.maxRestoreFailures {
+            #expect(await coordinator.restore(mac.id).value == .failed(.notInstalled(host: "minim6.local")))
+            #expect(ledger.entry(for: mac.id)?.failures == attempt)
+        }
+        #expect(await coordinator.restore(mac.id).value == .abandoned(.notInstalled(host: "minim6.local")))
+        #expect(ledger.entry(for: mac.id) == nil)
+        #expect(await coordinator.restore(mac.id).value == .nothingToRestore)
+        #expect(adjuster.restoreCount == RemoteResolutionCoordinator.maxRestoreFailures)
+    }
+
+    @Test func restoreNowAbandonedClearsTheBadgeAndSaysWhy() async throws {
+        adjuster.restoreOutcome = .abandoned(.displayMissing)
+        let fake = FakeSessionConnection(log: log)
+        let (model, _) = session([fake])
+        model.connect()
+        await firstFrame(model, fake)
+        model.restoreResolutionNow()
+        #expect(await waitUntil { model.resolutionNotice == .notRestored(.displayMissing) })
+        #expect(model.adaptedMode == nil)
+        await model.close()
+    }
 
     @Test func launchRetryRestoresOnlyMachinesWithoutASession() async throws {
         let open = UUID()
         let left = UUID()
         for id in [open, left] {
-            ledger.record(RemoteResolutionLedgerEntry(original: FakeRemoteDisplayAdjuster.original,
-                                                      screenID: FakeRemoteDisplayAdjuster.screenID, sshMachineID: sshID),
-                          for: id)
+            ledger.record(adjuster.entry(sshMachineID: sshID), for: id)
         }
         coordinator.retryPendingRestores(excluding: [open])
         #expect(await waitUntil { adjuster.restoreCount == 1 })
@@ -304,9 +457,7 @@ struct RemoteResolutionSessionTests {
         #expect(coordinator.restoreAllBeforeQuit() == nil)   // nothing due: quit at once
         let ids = [UUID(), UUID()]
         for id in ids {
-            ledger.record(RemoteResolutionLedgerEntry(original: FakeRemoteDisplayAdjuster.original,
-                                                      screenID: FakeRemoteDisplayAdjuster.screenID, sshMachineID: sshID),
-                          for: id)
+            ledger.record(adjuster.entry(sshMachineID: sshID), for: id)
         }
         let task = try #require(coordinator.restoreAllBeforeQuit())
         await task.value
@@ -317,9 +468,7 @@ struct RemoteResolutionSessionTests {
     @Test func quitDoesNotWaitPastItsBudget() async throws {
         coordinator.quitBudget = .milliseconds(100)
         adjuster.delay = .seconds(30)
-        ledger.record(RemoteResolutionLedgerEntry(original: FakeRemoteDisplayAdjuster.original,
-                                                  screenID: FakeRemoteDisplayAdjuster.screenID, sshMachineID: sshID),
-                      for: mac.id)
+        ledger.record(adjuster.entry(sshMachineID: sshID), for: mac.id)
         let start = ContinuousClock.now
         await coordinator.restoreAllBeforeQuit()?.value
         #expect(ContinuousClock.now - start < .seconds(5))
@@ -327,7 +476,7 @@ struct RemoteResolutionSessionTests {
 
     @Test func noViewportChangesNothing() async throws {
         let blind = RemoteResolutionCoordinator(adjuster: adjuster, ledger: ledger, viewport: { nil })
-        #expect(await blind.adapt(SessionTarget(mac)).value == .unchanged)
+        #expect(await blind.adapt(SessionTarget(mac)).wait.value == .unchanged)
         #expect(adjuster.calls.isEmpty)
     }
 

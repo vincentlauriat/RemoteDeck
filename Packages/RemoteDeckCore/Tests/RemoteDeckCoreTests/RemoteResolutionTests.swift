@@ -83,6 +83,10 @@ struct DisplayPlacerListParserTests {
         // Only rotation 0's modes.
         #expect(main?.modes.count == 2)
         #expect(screens[1].current?.width == 2560)
+        // Looked up by id, main display or not.
+        #expect(DisplayPlacerList.screen(text, persistentID: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")?.current?.width == 2560)
+        #expect(DisplayPlacerList.screen(text, persistentID: "11111111-2222-3333-4444-555555555555")?.isMain == true)
+        #expect(DisplayPlacerList.screen(text, persistentID: "B72ACBFC-539A-4DE8-882B-F78E90E27160") == nil)
     }
 
     @Test func garbageAndTransientStatesGiveNoMainScreen() {
@@ -228,10 +232,55 @@ struct DisplayPlacerScriptTests {
         #expect(!probe.contains("displayplacer \""))   // changes nothing
     }
 
+    /// The command line reaches `/bin/sh` byte for byte whatever the login shell: run here through
+    /// zsh, bash and tcsh (a non-POSIX shell), with `/bin/sh -c` swapped for `printf %s`, it prints
+    /// the script unchanged. Quotes, `$`, `;` and `$( )` in the script are never seen by the login shell.
+    @Test func posixCommandDeliversTheScriptUnchangedToEveryLoginShell() throws {
+        let mode = DisplayMode(width: 1280, height: 800, hz: 60, colorDepth: 8)
+        let scripts = [DisplayPlacerScript.probe, try #require(DisplayPlacerScript.apply(screenID: id, mode: mode)),
+                       #"printf '%s\n' "a'b" 'c"d' '$HOME' "x;y" '$(echo pwned)' '\'"#]
+        for script in scripts {
+            let command = try #require(DisplayPlacerScript.posixCommand(script))
+            #expect(command.hasPrefix("/bin/sh -c '"))
+            #expect(command.hasSuffix("'"))
+            let echoed = command.replacingOccurrences(of: "/bin/sh -c ", with: "printf %s ")
+            for shell in ["/bin/zsh", "/bin/bash", "/bin/csh"] {
+                #expect(try run(shell, ["-c", echoed]) == script, "\(shell)")
+            }
+        }
+    }
+
+    /// And `/bin/sh` runs it: the quoting test script prints its arguments literally.
+    @Test func posixCommandRunsTheScript() throws {
+        let script = #"printf '%s\n' "a'b" '$(echo pwned)'"#
+        for shell in ["/bin/zsh", "/bin/csh"] {
+            #expect(try run(shell, ["-c", try #require(DisplayPlacerScript.posixCommand(script))]) == "a'b\n$(echo pwned)\n")
+        }
+    }
+
+    /// tcsh expands `!` even between single quotes, and no csh carries a newline in one: refused.
+    @Test func posixCommandRefusesWhatACShellWouldMangle() {
+        #expect(DisplayPlacerScript.posixCommand("echo a!b") == nil)
+        #expect(DisplayPlacerScript.posixCommand("echo a\necho b") == nil)
+    }
+
+    private func run(_ executable: String, _ arguments: [String]) throws -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        process.environment = ["PATH": "/usr/bin:/bin", "HOME": "/nonexistent"]
+        let output = Pipe()
+        process.standardOutput = output
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
+    }
+
     /// The wake loop's awk test, run here on the fixtures: true only once the main display is enabled.
     @Test func wakeTestMatchesOnlyAnEnabledMainDisplay() throws {
         func awake(_ list: String) throws -> Bool {
-            let program = "/^Persistent screen id:/{m=0} /^Origin:.*main display/{m=1} m && /^Enabled: true/{f=1} END{exit !f}"
+            let program = "/^Persistent screen id:/{m=0} /^Origin:.*main display/{m=1} m && /^Enabled: true/{f=1} END{exit 1-f}"
             #expect(DisplayPlacerScript.wake.contains("awk '\(program)'"))
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/awk")

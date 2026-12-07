@@ -22,8 +22,8 @@ extension SSHConnection: RemoteCommandRunner {}
 final class SSHRemoteDisplayAdjuster: RemoteDisplayAdjusting {
     /// SSH connect and authentication, per phase (SSHKit).
     static let connectTimeout: Duration = .seconds(5)
-    /// One command: the wake loop alone may take 10 s.
-    static let commandTimeout: Duration = .seconds(15)
+    /// One command: the wake loop alone may take 10 s, then the apply and the list after it.
+    static let commandTimeout: Duration = .seconds(25)
 
     private let context: ModelContext
     private let resolver: SSHCredentialResolver
@@ -58,21 +58,29 @@ final class SSHRemoteDisplayAdjuster: RemoteDisplayAdjusting {
             guard let main = DisplayPlacerList.mainScreen(listed), main.isEnabled == true,
                   let screenID = main.persistentID, let current = main.current
             else { throw .displayDidNotWake }
+            let entry = RemoteResolutionLedgerEntry(original: current, screenID: screenID, sshMachineID: sshID,
+                                                    sshHost: ssh.host, sshPort: ssh.port)
+            // An adaptation not restored yet: this machine's (a crash, a reconnect), or another Library
+            // entry's for the same display, which is lowered already.
             let pending = ledger.entry(for: machineID)
+                ?? ledger.entry(forDisplay: entry.displayKey, excluding: machineID)?.entry
             guard let pick = RemoteResolution.choose(modes: main.modes, current: current, viewport: viewport) else {
-                // Already the best fit. A mode left by an adaptation not restored yet (a crash, a
-                // reconnect) is still this window's to restore.
-                return pending == nil ? .unchanged : .adapted(current)
+                // Already the best fit. A mode left by an adaptation not restored yet is still this
+                // window's to restore.
+                guard pending != nil else { return .unchanged }
+                ledger.recordAdaptation(entry, for: machineID)
+                return .adapted(current)
             }
             // Before the apply, and never over an entry already there: that one holds the original.
-            ledger.record(RemoteResolutionLedgerEntry(original: current, screenID: screenID, sshMachineID: sshID),
-                          for: machineID)
+            let ownBefore = ledger.entry(for: machineID)
+            ledger.recordAdaptation(entry, for: machineID)
             guard let command = DisplayPlacerScript.apply(screenID: screenID, mode: pick) else { throw .displayDidNotWake }
-            let after = try? await Self.run(command, on: runner, ssh: ssh)
-            let now = after.flatMap { DisplayPlacerList.mainScreen($0)?.current }
+            // An SSH failure here leaves the display in an unknown mode: the entry stays, the restore runs.
+            let after = try await Self.run(command, on: runner, ssh: ssh)
+            let now = DisplayPlacerList.screen(after, persistentID: screenID)?.current
             guard let now, now.matches(pick) else {
                 // Nothing changed: the entry this attempt wrote has nothing to restore.
-                if pending == nil, now?.matches(current) == true { ledger.remove(machineID) }
+                if ownBefore == nil, now?.matches(current) == true { ledger.remove(machineID) }
                 throw .refused(pick)
             }
             return .adapted(pick)
@@ -90,9 +98,24 @@ final class SSHRemoteDisplayAdjuster: RemoteDisplayAdjusting {
         let ledger = self.ledger
         return await withRunner(ssh, failed: RestoreOutcome.failed) { runner throws(RemoteResolutionFailure) in
             let after = try await Self.run(command, on: runner, ssh: ssh)
-            guard let now = DisplayPlacerList.mainScreen(after)?.current else { throw .displayDidNotWake }
+            let screens = DisplayPlacerList.parse(after)
+            guard !screens.isEmpty else { throw .displayDidNotWake }
+            guard let screen = screens.first(where: { $0.persistentID == entry.screenID }) else {
+                // The display is no longer connected: nothing will ever take the original back.
+                ledger.remove(machineID)
+                return .abandoned(.displayMissing)
+            }
+            guard let now = screen.current else { throw .displayDidNotWake }
             // Applied now, or found already in the original mode: done either way.
-            guard now.matches(entry.original) else { throw .refused(entry.original) }
+            guard now.matches(entry.original) else {
+                guard screen.modes.contains(where: { $0.matches(entry.original) }) else {
+                    // The display no longer offers that mode (another display on the same port, a
+                    // macOS update): retrying cannot help.
+                    ledger.remove(machineID)
+                    return .abandoned(.refused(entry.original))
+                }
+                throw .refused(entry.original)
+            }
             ledger.remove(machineID)
             return .restored
         }
@@ -107,6 +130,10 @@ final class SSHRemoteDisplayAdjuster: RemoteDisplayAdjusting {
             }
             return .found(current)
         }
+    }
+
+    func endpoint(sshMachineID: UUID) -> String? {
+        sshMachine(sshMachineID).map { "\($0.host.lowercased()):\($0.port)" }
     }
 
     // MARK: SSH
@@ -158,9 +185,11 @@ final class SSHRemoteDisplayAdjuster: RemoteDisplayAdjusting {
     /// the caller, which reads the list the command prints last.
     private static func run(_ command: String, on runner: any RemoteCommandRunner,
                             ssh: SessionTarget) async throws(RemoteResolutionFailure) -> String {
+        // Through `/bin/sh`, whatever the remote login shell is (fish, tcsh…).
+        guard let line = DisplayPlacerScript.posixCommand(command) else { throw .displayDidNotWake }
         let result: SSHExecResult
         do throws(SSHError) {
-            result = try await runner.execute(command, timeout: commandTimeout)
+            result = try await runner.execute(line, timeout: commandTimeout)
         } catch {
             throw failure(error, name: ssh.name)
         }

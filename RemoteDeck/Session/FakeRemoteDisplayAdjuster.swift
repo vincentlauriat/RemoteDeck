@@ -49,10 +49,7 @@ final class FakeRemoteDisplayAdjuster: RemoteDisplayAdjusting {
         if delay > .zero { try? await Task.sleep(for: delay) }
         guard let sshID = machine.resolutionSSHMachineID else { return .failed(.sshMachineMissing) }
         let outcome = adaptOutcomeFor?(machine) ?? adaptOutcome
-        if case .adapted = outcome {
-            ledger.record(RemoteResolutionLedgerEntry(original: Self.original, screenID: Self.screenID,
-                                                      sshMachineID: sshID), for: machine.machineID)
-        }
+        if case .adapted = outcome { ledger.recordAdaptation(entry(sshMachineID: sshID), for: machine.machineID) }
         return outcome
     }
 
@@ -60,8 +57,26 @@ final class FakeRemoteDisplayAdjuster: RemoteDisplayAdjusting {
         calls.append(.restore(machineID))
         if delay > .zero { try? await Task.sleep(for: delay) }
         guard ledger.entry(for: machineID) != nil else { return .nothingToRestore }
-        if restoreOutcome == .restored { ledger.remove(machineID) }
+        switch restoreOutcome {
+        case .restored, .abandoned: ledger.remove(machineID)
+        case .nothingToRestore, .failed: break
+        }
         return restoreOutcome
+    }
+
+    /// The remote Mac of each SSH machine; by default one Mac per SSH machine.
+    var endpoints: [UUID: String] = [:]
+
+    func endpoint(sshMachineID: UUID) -> String? {
+        endpoints[sshMachineID] ?? "fake-\(sshMachineID.uuidString.lowercased()):22"
+    }
+
+    /// The entry the real adjuster would write for `sshMachineID`'s Mac (original `original`).
+    func entry(sshMachineID: UUID, original: DisplayMode = FakeRemoteDisplayAdjuster.original) -> RemoteResolutionLedgerEntry {
+        let endpoint = endpoint(sshMachineID: sshMachineID) ?? ""
+        let host = endpoint.split(separator: ":").first.map(String.init) ?? ""
+        return RemoteResolutionLedgerEntry(original: original, screenID: Self.screenID, sshMachineID: sshMachineID,
+                                           sshHost: host, sshPort: 22)
     }
 
     func probe(sshMachineID: UUID) async -> ResolutionProbeOutcome {

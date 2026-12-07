@@ -100,7 +100,8 @@ struct RemoteResolutionLedgerTests {
     }
 
     private func entry(_ original: DisplayMode = Self.original) -> RemoteResolutionLedgerEntry {
-        RemoteResolutionLedgerEntry(original: original, screenID: FakeRemoteDisplayAdjuster.screenID, sshMachineID: ssh.id)
+        RemoteResolutionLedgerEntry(original: original, screenID: FakeRemoteDisplayAdjuster.screenID, sshMachineID: ssh.id,
+                                    sshHost: "minim6.local", sshPort: 22)
     }
 
     // MARK: Adapt
@@ -113,8 +114,8 @@ struct RemoteResolutionLedgerTests {
         #expect(ledger.entry(for: mac.id) == entry())
         let commands = await runner.commands
         #expect(commands.count == 2)
-        #expect(commands[0] == DisplayPlacerScript.probe)
-        #expect(commands[1] == DisplayPlacerScript.apply(screenID: FakeRemoteDisplayAdjuster.screenID, mode: Self.lowered))
+        #expect(commands[0] == Self.wrapped(DisplayPlacerScript.probe))
+        #expect(commands[1] == Self.wrapped(DisplayPlacerScript.apply(screenID: FakeRemoteDisplayAdjuster.screenID, mode: Self.lowered)))
         #expect(await runner.closed)
     }
 
@@ -127,11 +128,11 @@ struct RemoteResolutionLedgerTests {
     }
 
     /// The entry is written before the apply: if what happened cannot be read back, it stays, so
-    /// the restore still runs.
+    /// the restore still runs; the SSH failure is reported as such, not as "refused".
     @Test func unreadableApplyResultKeepsTheEntry() async throws {
         let runner = FakeCommandRunner(hostKey: hostKey, replies: [displayList(current: Self.original)])
         let outcome = await adjuster(runner).adapt(machine: SessionTarget(mac), viewport: Self.macBook)
-        #expect(outcome == .failed(.refused(Self.lowered)))
+        #expect(outcome == .failed(.sshFailed(name: "minim6 SSH", reason: .connectionClosed)))
         #expect(ledger.entry(for: mac.id) == entry())
     }
 
@@ -212,6 +213,39 @@ struct RemoteResolutionLedgerTests {
         }
     }
 
+    /// Two Library entries for the same Mac: the second finds the display lowered by the first and
+    /// records the first one's original, never the lowered mode.
+    @Test func secondEntryForTheSameDisplayKeepsTheTrueOriginal() async throws {
+        let twin = Machine(name: "minim6 (IP)", kind: .macARD, host: "192.168.1.6", username: "vincent",
+                           adaptsRemoteResolution: true, resolutionSSHMachineID: ssh.id)
+        context.insert(twin)
+        try context.save()
+        let first = FakeCommandRunner(hostKey: hostKey, replies: [displayList(current: Self.original),
+                                                                  displayList(current: Self.lowered)])
+        #expect(await adjuster(first).adapt(machine: SessionTarget(mac), viewport: Self.macBook) == .adapted(Self.lowered))
+        let second = FakeCommandRunner(hostKey: hostKey, replies: [displayList(current: Self.lowered)])
+        #expect(await adjuster(second).adapt(machine: SessionTarget(twin), viewport: Self.macBook) == .adapted(Self.lowered))
+        #expect(ledger.entry(for: twin.id)?.original == Self.original)
+        #expect(ledger.entry(for: twin.id)?.displayKey == ledger.entry(for: mac.id)?.displayKey)
+    }
+
+    /// The apply is checked on the display it changed, found by id, not on whichever is main.
+    @Test func applyIsVerifiedOnItsOwnDisplay() async throws {
+        let otherID = "11111111-2222-3333-4444-555555555555"
+        var moved = String(decoding: displayList(current: Self.lowered).stdout, as: UTF8.self)
+        moved = moved.replacingOccurrences(of: FakeRemoteDisplayAdjuster.screenID, with: otherID)
+        let runner = FakeCommandRunner(hostKey: hostKey, replies: [displayList(current: Self.original),
+                                                                   SSHExecResult(stdout: Data(moved.utf8), exitStatus: 0)])
+        #expect(await adjuster(runner).adapt(machine: SessionTarget(mac), viewport: Self.macBook) == .failed(.refused(Self.lowered)))
+    }
+
+    @Test func endpointIsTheSSHMachinesHostAndPort() async throws {
+        let runner = FakeCommandRunner(hostKey: hostKey, replies: [])
+        #expect(adjuster(runner).endpoint(sshMachineID: ssh.id) == "minim6.local:22")
+        #expect(adjuster(runner).endpoint(sshMachineID: mac.id) == nil)
+        #expect(entry().endpoint == "minim6.local:22")
+    }
+
     // MARK: Restore
 
     @Test func restorePutsTheOriginalBackAndForgetsIt() async throws {
@@ -219,8 +253,8 @@ struct RemoteResolutionLedgerTests {
         let runner = FakeCommandRunner(hostKey: hostKey, replies: [displayList(current: Self.original)])
         #expect(await adjuster(runner).restore(machineID: mac.id) == .restored)
         #expect(ledger.entry(for: mac.id) == nil)
-        #expect(await runner.commands == [DisplayPlacerScript.apply(screenID: FakeRemoteDisplayAdjuster.screenID,
-                                                                   mode: Self.original)])
+        #expect(await runner.commands == [Self.wrapped(DisplayPlacerScript.apply(screenID: FakeRemoteDisplayAdjuster.screenID,
+                                                                                mode: Self.original))])
     }
 
     @Test func failedRestoreKeepsTheEntry() async throws {
@@ -244,6 +278,33 @@ struct RemoteResolutionLedgerTests {
         #expect(await adjuster(runner).restore(machineID: mac.id) == .restored)
     }
 
+    /// The display was unplugged: dropped, never retried.
+    @Test func restoreOfAGoneDisplayIsAbandoned() async throws {
+        ledger.record(entry(), for: mac.id)
+        var gone = String(decoding: displayList(current: Self.original).stdout, as: UTF8.self)
+        gone = gone.replacingOccurrences(of: FakeRemoteDisplayAdjuster.screenID, with: "11111111-2222-3333-4444-555555555555")
+        let runner = FakeCommandRunner(hostKey: hostKey, replies: [SSHExecResult(stdout: Data(gone.utf8), exitStatus: 1)])
+        #expect(await adjuster(runner).restore(machineID: mac.id) == .abandoned(.displayMissing))
+        #expect(ledger.entry(for: mac.id) == nil)
+    }
+
+    /// The display no longer offers the original mode: dropped, never retried.
+    @Test func restoreToAModeNoLongerOfferedIsAbandoned() async throws {
+        let unlisted = DisplayMode(width: 3840, height: 1080, hz: 60, colorDepth: 8)
+        ledger.record(entry(unlisted), for: mac.id)
+        let runner = FakeCommandRunner(hostKey: hostKey, replies: [displayList(current: Self.lowered)])
+        #expect(await adjuster(runner).restore(machineID: mac.id) == .abandoned(.refused(unlisted)))
+        #expect(ledger.entry(for: mac.id) == nil)
+    }
+
+    /// No list at all (asleep, an error): kept, retried.
+    @Test func restoreWithoutAListIsKept() async throws {
+        ledger.record(entry(), for: mac.id)
+        let runner = FakeCommandRunner(hostKey: hostKey, replies: [SSHExecResult(stdout: Data("Unable to find screen".utf8), exitStatus: 1)])
+        #expect(await adjuster(runner).restore(machineID: mac.id) == .failed(.displayDidNotWake))
+        #expect(ledger.entry(for: mac.id) == entry())
+    }
+
     @Test func nothingToRestoreOpensNoConnection() async throws {
         let runner = FakeCommandRunner(hostKey: hostKey, replies: [])
         #expect(await adjuster(runner).restore(machineID: mac.id) == .nothingToRestore)
@@ -255,8 +316,13 @@ struct RemoteResolutionLedgerTests {
     @Test func probeReadsTheCurrentModeAndChangesNothing() async throws {
         let runner = FakeCommandRunner(hostKey: hostKey, replies: [displayList(current: Self.original)])
         #expect(await adjuster(runner).probe(sshMachineID: ssh.id) == .found(Self.original))
-        #expect(await runner.commands == [DisplayPlacerScript.probe])
+        #expect(await runner.commands == [Self.wrapped(DisplayPlacerScript.probe)])
         #expect(ledger.entry(for: mac.id) == nil)
+    }
+
+    /// The command line a script goes out as (`/bin/sh -c '…'`).
+    static func wrapped(_ script: String?) -> String {
+        script.flatMap(DisplayPlacerScript.posixCommand) ?? ""
     }
 
     // MARK: UserDefaults ledger
@@ -276,6 +342,14 @@ struct RemoteResolutionLedgerTests {
         #expect(reopened.machineIDs == [mac.id])
         defaults.set(Data("garbage".utf8), forKey: "remoteResolutionOriginal.\(UUID().uuidString)")
         #expect(reopened.machineIDs == [mac.id])
+        var failed = entry()
+        failed.failures = 3
+        reopened.update(failed, for: mac.id)
+        #expect(UserDefaultsRemoteResolutionLedger(defaults: defaults).entry(for: mac.id)?.failures == 3)
+        // An entry written without a failure count reads as 0.
+        let legacy = #"{"original":{"width":5120,"height":1440,"scaling":false},"screenID":"\#(FakeRemoteDisplayAdjuster.screenID)","sshMachineID":"\#(ssh.id.uuidString)","sshHost":"minim6.local","sshPort":22}"#
+        defaults.set(Data(legacy.utf8), forKey: UserDefaultsRemoteResolutionLedger.key(mac.id))
+        #expect(reopened.entry(for: mac.id)?.failures == 0)
         reopened.remove(mac.id)
         #expect(reopened.entry(for: mac.id) == nil)
         #expect(reopened.machineIDs.isEmpty)
