@@ -6,6 +6,10 @@ import RemoteDeckCore
 import RFBKit
 import SSHKit
 
+/// The app module's protocol, named apart from the `LibraryDemo` type that shadows it (the module is
+/// `RemoteDeck` on macOS and `RemoteDeckMobile` on iOS, so it cannot be qualified).
+typealias SSHTesterContract = SSHTester
+
 /// Debug-only `-LibraryDemo list|editor|session|discovery` launch argument: runs the Library Window on an
 /// in-memory store seeded with sample machines (for screenshots), with in-memory passwords, so neither
 /// the real store nor the Keychain is touched. `editor` also opens the Machine Editor on the first
@@ -56,7 +60,7 @@ enum LibraryDemo {
 
     /// The Machine Editor's SSH Test: "Reachable, auth OK" after half a second, never a host key
     /// prompt nor the network.
-    struct SSHTester: RemoteDeck.SSHTester {
+    struct SSHTester: SSHTesterContract {
         func test(host: String, port: UInt16, credentials: SSHCredentials, timeout: Duration,
                   trusted: @escaping @Sendable (SSHHostKey) async -> Bool) async throws(SSHError) {
             do {
@@ -213,7 +217,7 @@ enum LibraryDemo {
             continuation.yield(.framebufferUpdate(FramebufferUpdate(
                 width: width, height: height,
                 regions: [.init(rect: RFBRect(x: 0, y: 0, width: width, height: height),
-                                pixels: FramebufferDebugView.testPattern(width: width, height: height))])))
+                                pixels: FramebufferTestPattern.pixels(width: width, height: height))])))
             received = Int64(width * height * 4)
             self.continuation = continuation
             if let dropsAfter {
@@ -236,7 +240,7 @@ enum LibraryDemo {
             guard continuation != nil else { return nil }
             let width = 1920, height = 1080
             return try? Framebuffer(width: width, height: height,
-                                    pixels: FramebufferDebugView.testPattern(width: width, height: height))
+                                    pixels: FramebufferTestPattern.pixels(width: width, height: height))
         }
 
         func send(_ messages: [ClientMessage]) async throws(RFBError) {}
@@ -404,14 +408,6 @@ enum LibraryDemo {
         }
 
         func removeDelivered(_ machineID: UUID) async {}
-    }
-
-    /// Marks the once-per-run prompt as already shown, so a demo session never asks for access.
-    @MainActor
-    static func suppressAccessibilityPrompt() {
-        var policy = AccessibilityPromptPolicy()
-        _ = policy.shouldPrompt(captureStarted: true, trusted: false)
-        SystemShortcutTap.promptPolicy = policy
     }
 
     // MARK: Session History (`-LibraryDemo history`)

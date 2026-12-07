@@ -209,7 +209,7 @@ struct SSHServices {
     /// defaults. `isInMemory` (also true when the on-disk store failed): secrets follow the library,
     /// so no Keychain item outlives the machines it belongs to.
     static func app(usesUserState: Bool, isInMemory: Bool) -> SSHServices {
-        let folder: any SSHFolderAccessing = usesUserState ? SSHFolderAccess() : InMemorySSHFolderAccess()
+        let folder: any SSHFolderAccessing = usesUserState ? AppPanels.userSSHFolderAccess() : InMemorySSHFolderAccess()
         let trust: any TrustedHostKeys = usesUserState
             ? UserDefaultsTrustedHostKeys(folder: folder) : InMemoryTrustedHostKeys(folder: folder)
         let secrets: any SSHSecretStore = isInMemory

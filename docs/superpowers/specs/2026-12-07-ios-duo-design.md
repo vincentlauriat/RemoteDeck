@@ -69,6 +69,11 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
   (`SecTaskCreateFromSelf`, `SecTaskCopyValueForEntitlement` are macOS-only). On iOS the app always has
   its keychain access group and always uses the data-protection keychain; the file-keychain fallback, the
   legacy queries and the launch migration (`LocalPasswordMigration`) are macOS-only.
+- T10.2 (done): the seams are `PlatformLifecycle` (notification names per platform, so the macOS
+  tests are unchanged), `PlatformView` and the `AppPanels` system factories; AppKit code moved into
+  `*+macOS.swift` files that the iOS target excludes by pattern. The `TerminalRenderer` split and the
+  UIKey translator move to T10.4, where the iOS terminal view needs them. The Simulator build is
+  arm64 only (libghostty-vt has no x86_64 Simulator slice).
 - T10.1 finding: the iOS build of libghostty-vt types the text of a ⌘ chord (the macOS build sends
   nothing); `VTTerminal.encodeKey` normalises it on iOS.
 - App layer: `Library`, `Assistant`, `Discovery`, `Onboarding`, `Help`, `Localization` import no AppKit.
@@ -173,8 +178,8 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
 
 ### Signing, identifiers, distribution
 
-- Same App ID family as the Mac **(my call, Vincent confirms in the portal)**: `fr.vincentlauriat.remotedeck`
-  (Release) and `….dev` (Debug), with the iOS platform enabled on the existing App IDs, the **same** iCloud
+- Same App ID family as the Mac **(my call)**: `fr.vincentlauriat.remotedeck` (Release) and `….dev`
+  (Debug), already UNIVERSAL with iCloud and push (App Store Connect API, 2026-12-07), the **same** iCloud
   container `iCloud.fr.vincentlauriat.remotedeck` and the same keychain group
   `$(AppIdentifierPrefix)fr.vincentlauriat.remotedeck`: the library and the synchronizable passwords and
   keys are shared with the Macs. Never let automatic signing create another App ID or container.

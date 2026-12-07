@@ -5,7 +5,7 @@ import FoundationModels
 import ImageIO
 
 // The only file that uses FoundationModels (weak-linked: the app still launches on macOS 15–26).
-// Every symbol is behind `@available(macOS 27, *)`: the vision attachment and the generic
+// Every symbol is behind `@available(macOS 27, iOS 27, *)`: the vision attachment and the generic
 // `LanguageModelSession(model:)` are macOS 27 API. Never built under XCTest or `-LibraryDemo`
 // (`AppleAssistant.makeEngine`).
 
@@ -14,7 +14,7 @@ import ImageIO
 struct SystemAppleModelChecker: AppleModelChecking {
     func unavailability(for use: AppleModelUse) -> AppleModelUnavailability? {
         if use == .terminals { return SystemTerminalModelCheck.unavailability() }
-        guard #available(macOS 27, *) else { return .requiresNewerOS(major: AppleModelUse.screens.minimumMacOS) }
+        guard #available(macOS 27, iOS 27, *) else { return .requiresNewerOS(major: AppleModelUse.screens.minimumMacOS) }
         let model = SystemLanguageModel.default
         switch model.availability {
         case .available:
@@ -31,7 +31,7 @@ struct SystemAppleModelChecker: AppleModelChecking {
     }
 }
 
-@available(macOS 27, *)
+@available(macOS 27, iOS 27, *)
 @Generable(description: "The one next step on the remote computer's screen.")
 struct GeneratedAppleStep {
     @Guide(description: "answer: reply to the user in text and end the task. click, doubleClick, rightClick: on a visible text label. typeText: type text. pressKey: press a key chord. scroll: scroll the screen. wait: let the screen settle. done: the task is complete.")
@@ -46,13 +46,13 @@ struct GeneratedAppleStep {
     var reason: String
 }
 
-@available(macOS 27, *)
+@available(macOS 27, iOS 27, *)
 @Generable
 enum GeneratedAppleStepKind {
     case answer, click, doubleClick, rightClick, typeText, pressKey, scroll, wait, done
 }
 
-@available(macOS 27, *)
+@available(macOS 27, iOS 27, *)
 extension AppleStep {
     init(_ generated: GeneratedAppleStep) {
         let kind: Kind = switch generated.kind {
@@ -74,7 +74,7 @@ extension AppleStep {
 /// One step from a Foundation Model: a fresh `LanguageModelSession` per step (no accumulating
 /// transcript: the on-device context is 8,192 tokens). Generic over the model, so Private Cloud
 /// Compute is a different `Model` (and its entitlement), not a different engine.
-@available(macOS 27, *)
+@available(macOS 27, iOS 27, *)
 struct FoundationModelsStepGenerator<Model: LanguageModel>: AppleStepGenerating {
     let model: Model
 
@@ -147,7 +147,7 @@ enum AppleAssistant {
     @MainActor
     static func makeEngine(status: AppleModelStatus) -> AppleEngine {
         let generator: any AppleStepGenerating
-        if #available(macOS 27, *) {
+        if #available(macOS 27, iOS 27, *) {
             generator = FoundationModelsStepGenerator(model: SystemLanguageModel.default)
         } else {
             generator = UnsupportedStepGenerator()

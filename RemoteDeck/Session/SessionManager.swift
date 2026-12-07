@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import Metal
 import Observation
 import SwiftData
@@ -85,15 +85,15 @@ final class SessionManager {
         self.makeConnection = makeConnection
         self.makeDisplay = makeDisplay
         terminationObserver = notificationCenter.addObserver(
-            forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            forName: PlatformLifecycle.willTerminate, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.appWillTerminate() }
         }
         if let workspaceCenter {
             workspaceObservers = [
-                workspaceCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+                workspaceCenter.addObserver(forName: PlatformLifecycle.willSleep, object: nil, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.systemWillSleep() }
                 },
-                workspaceCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                workspaceCenter.addObserver(forName: PlatformLifecycle.didWake, object: nil, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.systemDidWake() }
                 },
             ]

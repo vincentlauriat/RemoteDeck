@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Observation
 import UserNotifications
@@ -127,7 +126,7 @@ final class StatusNotificationRouter {
     @ObservationIgnored var openLibrary: (@MainActor () -> Void)?
     @ObservationIgnored private let activate: @MainActor () -> Void
 
-    init(activate: @escaping @MainActor () -> Void = { NSApplication.shared.activate() }) {
+    init(activate: @escaping @MainActor () -> Void = { PlatformLifecycle.activateApp() }) {
         self.activate = activate
     }
 
