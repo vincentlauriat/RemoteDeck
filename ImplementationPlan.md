@@ -203,6 +203,28 @@ Design: `docs/superpowers/specs/2026-11-12-ssh-assistant-design.md`; plan: `docs
 
 **T9 status.** T9.1 built and tested on fakes; T9.2 open.
 
+## Step 10 — iOS / iPadOS app, iPhone Duo first (post-1.0)
+
+Design: `docs/superpowers/specs/2026-12-07-ios-duo-design.md` (Vincent, 2026-12-07: SSH and VNC/ARD, iPhone and iPad, TestFlight now and App Store later, same repository sharing the packages).
+
+| Task | Owner or agent | Inputs | Deliverable | Done criterion | Depends on |
+|---|---|---|---|---|---|
+| T10.1 Packages on iOS | executor | Design › What the codebase already gives | `.iOS(.v26)` in the five `Package.swift`; `KeychainStore`: `processHasKeychainAccessGroup`, the file-keychain fallback, legacy queries and `LocalPasswordMigration` behind `#if os(macOS)` (iOS: data-protection keychain only) | `swift test` green on macOS for every package; `xcodebuild test -scheme <Pkg> -destination 'platform=iOS Simulator,name=iPhone Duo'` green for the five | — |
+| T10.2 Platform-free app layer | executor + test-engineer | Design › Decoupling | `AppLifecycleEvents` injected in `SessionManager` and `LibrarySync`; `PlatformView` in `TerminalSurface`; `TerminalTheme`/`TerminalFonts` on CGColor/CTFont; platform-neutral `TerminalKeyTranslator`; `TerminalRenderer` extracted from `TerminalView`; `FramebufferRedrawState` and the session/terminal models free of AppKit | macOS app and every macOS suite build and pass with no test edited except for injection; the shared sources compile for iOS | T10.1 |
+| T10.3 iOS target skeleton | executor; Vincent (portal) | Design › Targets, Signing | `RemoteDeckMobile` + `RemoteDeckMobileTests` in `project.yml`; Info.plist (Local Network, Bonjour, encryption key), entitlements (same iCloud container and keychain group), `PrivacyInfo.xcprivacy`, AppIcon iOS sizes from `make-icon.swift`; Library (stack / split), Machine Editor (every kind), Discovery, Onboarding, Settings screen; iCloud Sync on | Build on the iPhone Duo and iPad simulators; a machine created on the Mac appears on the device and a synced password reads back (Vincent, one device) | T10.2; Vincent enables iOS on the App IDs |
+| T10.4 Terminal on iOS | executor + test-engineer | Design › Terminal on iOS | `TerminalUIView`, accessory key row, soft and hardware keyboard, selection/copy/paste, Host Key and Passphrase sheets, key import from Files, SFTP through the document picker, forwards with in-app Safari | `TerminalUIKeyTests`, `AccessoryKeysTests`, rendering tests; `-LibraryDemo ssh` on the simulator (scripted shell, host key once, upload progress) | T10.3 |
+| T10.5 Screen session on iOS | executor + test-engineer | Design › Screen session on iOS | `FramebufferUIView` (Metal), `TouchInputController` (trackpad and direct modes, zoom, pan, scroll, right click), keyboard + modifiers, iPad pointer lock, explicit clipboard send/receive, public-address sheet | `TouchInputControllerTests` (no stuck button or key after background), `-LibraryDemo session` and `public` on the simulator | T10.3 |
+| T10.6 Lifecycle and network | executor + test-engineer | Design › Lifecycle and network | `scenePhase` → suspend/resume path, background-task grace, Local Network denied state, foreground-only reachability dots | Lifecycle tests on the existing fakes (`.background` closes cleanly, `.active` one reconnect, auth failure keeps its banner) | T10.4, T10.5 |
+| T10.7 Foldable layout | executor + test-engineer | Design › Foldable layout | `FoldPosture` (pure), `HingeObserver` (`UIHingeInteraction`, iOS 27.1), stack / split / tabletop layouts | `FoldPostureTests`; on the Duo simulator a live demo session survives fold/unfold with no reconnect (tabletop on the device if the simulator cannot drive the hinge) | T10.6 |
+| T10.8 iPad | executor | Design › Goals 6 | Split view, several windows (one session per scene), hardware keyboard shortcuts, pointer lock | Builds and runs on the iPad Pro 13" simulator; two sessions in two windows | T10.6 |
+| T10.9 Demo modes and screenshots on iOS | executor | `-LibraryDemo` | `list`, `editor`, `session`, `ssh`, `discovery`, `public` on iOS; `xcrun simctl io booted screenshot` captures checked by eye | Captures for Duo folded, Duo unfolded, iPad | T10.7, T10.8 |
+| T10.10 TestFlight | Vincent + executor | Design › Signing, distribution | App Store Connect app record; `Scripts/release-ios.sh` (archive, export, upload with the App Store Connect API key); encryption answer | A build installed from TestFlight on the Duo | T10.9 |
+| T10.11 Live checks on the Duo | Vincent | TestFlight build | SSH to the Raspberry Pi, ARD to a Mac, VNC to the Anthropic container; fold, unfold, tabletop with a live session; Local Network prompt; background → foreground reconnect | Notes in `MEMORY.md`; fixes filed | T10.10 |
+| T10.12 App Store (later) | Vincent + executor | App Review Guidelines | Privacy policy page, listing and screenshots, review notes with a reachable demo VNC/SSH server | Accepted by App Review | T10.11 |
+| T10.13 Assistants on iOS (later) | executor | TRD › Claude Assistant | Screen and terminal assistant panels as sheets / inspector on iOS | The macOS assistant tests unchanged; iOS panel rendering tests | T10.11 |
+
+**T10 status.** Design written 2026-12-07; packages measured (four build for iOS unchanged, RemoteDeckCore needs the `KeychainStore` guard). Nothing implemented.
+
 ## Traceability
 
 | Feature | Priority | Screens (AppFlow) | Entities (BackendSchema, or "—" if none stored) | Tasks |
@@ -220,3 +242,4 @@ Design: `docs/superpowers/specs/2026-11-12-ssh-assistant-design.md`; plan: `docs
 | Status Notifications | P1 | Library Window, Settings Window | Machine, AppSettings | T4.5 |
 | Session History | P1 | Session History View, Menu Bar Extra | SessionRecord | T4.6 |
 | SSH Machines & Terminal | P1, post-1.0 | Library Window, Machine Editor (SSH), Session Window (terminal tab), Host Key Sheet, Passphrase Sheet, File Transfer Sheet, SSH Config Import Sheet, Settings Window, Menu Bar Extra | Machine (V3: `sshAuthMethod`, `sshKeyFileName`, `portForwardsData`), PortForward, KeychainCredential (`sshKey.`, `sshPassphrase.`, `sshLocalPassphrase.`), SessionRecord (`hostKeyRejected`), AppSettings (`terminalOptionAsMeta`, `terminalFontSize`, `terminalFontFamily`, `terminalTheme`, `terminalCustomTheme`, `sshFolderBookmark`, `trustedHostKeys`) | T7.1 … T7.14 |
+| iOS / iPadOS app (iPhone Duo) | P1, post-1.0 | iOS Library, Machine Editor, Discovery, Terminal Session, Screen Session, Settings (AppFlow › iOS and iPadOS) | Machine, MachineGroup, KeychainCredential, SessionRecord, AppSettings (per device) | T10.1 … T10.13 |

@@ -184,6 +184,12 @@ No accounts and no roles: the single local user has full read/create/update/dele
 - Export: Session History as CSV (T4.6, `HistoryCSV`): RFC 4180 (header row, CRLF, a field with a comma, quote, CR or LF quoted, quotes doubled), UTF-8, every record oldest first, columns `machine_name, machine_id, started_at, ended_at, connect_ms, duration_ms, outcome, bytes_received, assistant_tokens`; dates ISO 8601 UTC with milliseconds, numbers unformatted, outcomes as stored except for a record with no end and no first frame (stored `cancelled` at insertion), written `connecting` while its session is open and `interrupted` otherwise, an empty field for no value (no first frame, no end). The machine's host and user are not exported (privacy; SessionRecord does not hold them), nor any AssistantAction. The machine name (it can come from a Bonjour service name through the Discovery prefill) is escaped against spreadsheet formulas, OWASP-style: a leading `'` when it starts with `=`, `+`, `-`, `@`, tab or CR, then the RFC 4180 quoting. The Machine Library is exported/imported as JSON, without passwords. *(assumption)*
 - GDPR: personal data stays on the user's devices and their iCloud account. Screenshots sent to Anthropic follow Anthropic's API data policy.
 
+## iOS and iPadOS (post-1.0)
+
+- No schema change: the iOS app opens the same `RemoteDeckLibrary.store` (synced, same CloudKit container) and its own local `RemoteDeckHistory.store`; SessionRecord and AssistantAction stay per device.
+- KeychainCredential: the same service, accounts and access group; synchronizable items (machine passwords, `sshKey.<id>`, `sshPassphrase.<id>`) arrive through iCloud Keychain; local items (`sshLocalPassphrase.<id>`, the Anthropic API key) are per device. iOS uses the data-protection keychain only (no file keychain, no launch migration).
+- AppSettings: per device, as on the Mac; `sshFolderBookmark` is unused on iOS; trusted host keys are per device.
+
 ## Migrations and seed data
 
 - No seed data: the library starts empty, and the Onboarding Sheet leads to the Discovery Panel.

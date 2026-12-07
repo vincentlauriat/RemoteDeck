@@ -304,6 +304,23 @@ Accessibility prompt flow (system combos):
 1. Never at launch. The first time a capture starts in an app run without Accessibility access, the app shows the system prompt once ("RemoteDeck would like to control this computer using accessibility features"), then keeps working with the local shortcuts only.
 2. While access is missing and the keyboard is captured, the toolbar shows a button "System shortcuts need Accessibility access — Open Settings" next to the capture pill (T3.5); it opens System Settings › Privacy & Security › Accessibility. No further prompt in that run.
 3. Once granted, the next capture (click, or focus coming back) takes the system combos, without a restart *(expected; not yet verified live)*. If access is revoked while captured, the app drops the tap as soon as macOS announces the change; revoking with a tap active is a known macOS risk (system input can become unresponsive, Apple bug FB24619068, TRD › Input), so releasing the capture (⌃⌥⌘R) first is safer.
+### iOS and iPadOS (post-1.0, ImplementationPlan › Step 10)
+
+Design: `docs/superpowers/specs/2026-12-07-ios-duo-design.md`. Same names as on the Mac for the shared screens.
+
+| Screen | iOS form | Notes |
+|---|---|---|
+| Library | Folded Duo / iPhone / compact iPad: `NavigationStack` list (Favorites, groups, ungrouped), search field, swipe actions (Edit, Delete); unfolded Duo / iPad: `NavigationSplitView` sidebar + the selected session | Tap = Connect; status dots refreshed only while the app is active |
+| Machine Editor | Full-screen form sheet, every kind; SSH: "Import Key…" from Files, no "Import from ~/.ssh/config" | Test connection as on the Mac (5 s budget) |
+| Discovery Panel | Sheet, same states (searching / found / empty / blocked / failed); blocked links to iOS Settings | First browse shows the Local Network prompt |
+| Terminal Session | Full screen (compact) or detail column; toolbar: forwards menu, Upload / Download, Disconnect; accessory key row above the keyboard | Host Key Sheet and Passphrase Sheet as on the Mac |
+| Screen Session | Full screen with an auto-hiding toolbar: keyboard, modifiers, input mode (trackpad / direct), Send clipboard, keys menu, Disconnect | Pinch zoom, pan; public-address sheet as on the Mac |
+| Settings | In-app screen: appearance, language, iCloud Sync, Terminal (font, size, theme, ⌥ as Meta), default input mode | No API key in iOS v1 (assistants later) |
+
+- **Fold transitions (Duo):** folded → unfolded keeps the open session and shows the library beside it; unfolded → folded keeps the session full screen. Half-open (tabletop): the session above the hinge, the input surface (keys, and a trackpad pad for a screen session) below. No reconnect on any fold change.
+- **Background:** leaving the app closes sessions cleanly (input released, records closed); returning reconnects each one once ("Reconnecting…" over the last frame), then "Connection lost" with Retry if it fails.
+- **Several sessions:** iPhone shows one at a time with a session switcher in the toolbar; iPad may show one per window.
+
 ## Empty and blocked states
 
 Each state can be reproduced: by a hosted test through its model, or with a Debug `-LibraryDemo` mode (`empty`, `store-error`, `discovery-empty`, `discovery-blocked`, `discovery-failed`; `session` for the auth-failure banner; `watch` for the status dots and Status Notifications: three watched sample machines on fake probes every 3 s, "NAS" going offline and back, notifications printed on stderr instead of posted; `history` for the Session History View: fixed past records of every outcome, one older than 30 days, one left open by a "killed run", two of deleted machines, and a live "Mac mini" session in progress; `resilience` for the Interruptions: "Mac mini" and "NAS" drop 4 s after their first frame, "Mac mini" reconnects on its own, the automatic attempt of "NAS" fails to "Connection lost"; the network path and sleep/wake are the real ones, the connections stay fake). `ssh` (post-1.0) for the SSH terminal: one "Raspberry" SSH machine with two forwards, a fake connection printing a scripted login banner and prompt, a fake host-key prompt on the first Connect and a fake transfer, no network and no real `SSHConnection`. States marked with a later task are not built yet.
