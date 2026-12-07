@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Observation
 import SwiftData
@@ -162,14 +161,11 @@ extension PortForward {
     var browserURL: URL? { URL(string: "http://localhost:\(localPort)") }
 }
 
-/// Hands a URL to the default browser (`NSWorkspace` in the app, a fake in tests).
+/// Hands a URL to the browser: the app passes `AppPanels.urlOpener()`, the default is the system opener
+/// (`AppPanels.systemURLOpener()`), tests pass a fake.
 @MainActor
 protocol URLOpening {
     func open(_ url: URL)
-}
-
-struct WorkspaceURLOpener: URLOpening {
-    func open(_ url: URL) { NSWorkspace.shared.open(url) }
 }
 
 // MARK: - Session
@@ -346,7 +342,7 @@ final class TerminalSessionModel {
     init(machine: Machine, context: ModelContext, resolver: SSHCredentialResolver, trust: any TrustedHostKeys,
          secrets: any SSHSecretStore, clock: SessionClock = .live, resilience: SessionResilience = SessionResilience(),
          reconnectClock: any ReachabilityClock = ContinuousReachabilityClock(),
-         urlOpener: any URLOpening = WorkspaceURLOpener(),
+         urlOpener: any URLOpening = AppPanels.systemURLOpener(),
          makeConnection: @escaping @MainActor (SessionTarget) -> any SSHSessionConnection) {
         target = SessionTarget(machine)
         self.context = context

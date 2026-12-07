@@ -2,13 +2,13 @@ import Foundation
 import FoundationModels
 
 // The terminal assistant's only use of FoundationModels (weak-linked: the app still launches on
-// macOS 15). Text only, so macOS 26 is enough: every symbol is behind `@available(macOS 26.0, *)`.
+// macOS 15). Text only, so macOS 26 is enough: every symbol is behind `@available(macOS 26.0, iOS 26.0, *)`.
 // Never built under XCTest or in a `-LibraryDemo` mode (`AppleAssistant.makeTerminalEngine`).
 
 /// The real availability of the on-device text model (no vision needed).
 enum SystemTerminalModelCheck {
     static func unavailability() -> AppleModelUnavailability? {
-        guard #available(macOS 26.0, *) else { return .requiresNewerOS(major: AppleModelUse.terminals.minimumMacOS) }
+        guard #available(macOS 26.0, iOS 26.0, *) else { return .requiresNewerOS(major: AppleModelUse.terminals.minimumMacOS) }
         switch SystemLanguageModel.default.availability {
         case .available:
             return nil
@@ -23,7 +23,7 @@ enum SystemTerminalModelCheck {
     }
 }
 
-@available(macOS 26.0, *)
+@available(macOS 26.0, iOS 26.0, *)
 @Generable(description: "The one next step in the user's remote terminal.")
 struct GeneratedTerminalStep {
     @Guide(description: "answer: reply to the user in text and end the task. runCommand: type one line, then Return (the user confirms it). sendKeys: press keys (the user confirms them). wait: wait for the output. done: the task is complete.")
@@ -40,13 +40,13 @@ struct GeneratedTerminalStep {
     var reason: String
 }
 
-@available(macOS 26.0, *)
+@available(macOS 26.0, iOS 26.0, *)
 @Generable
 enum GeneratedTerminalStepKind {
     case answer, runCommand, sendKeys, wait, done
 }
 
-@available(macOS 26.0, *)
+@available(macOS 26.0, iOS 26.0, *)
 extension TerminalAppleStep {
     init(_ generated: GeneratedTerminalStep) {
         let kind: Kind = switch generated.kind {
@@ -63,7 +63,7 @@ extension TerminalAppleStep {
 }
 
 /// One step from the on-device model: a fresh `LanguageModelSession` per step (8,192-token context).
-@available(macOS 26.0, *)
+@available(macOS 26.0, iOS 26.0, *)
 struct FoundationModelsTerminalStepGenerator: TerminalAppleStepGenerating {
     static var instructions: String {
         """
@@ -120,7 +120,7 @@ extension AppleAssistant {
     @MainActor
     static func makeTerminalEngine(status: AppleModelStatus) -> TerminalAppleEngine {
         let generator: any TerminalAppleStepGenerating
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, iOS 26.0, *) {
             generator = FoundationModelsTerminalStepGenerator()
         } else {
             generator = UnsupportedTerminalStepGenerator()

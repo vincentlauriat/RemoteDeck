@@ -1,4 +1,5 @@
-import AppKit
+import CoreGraphics
+import Foundation
 import CoreText
 import GhosttyEngine
 
@@ -198,17 +199,6 @@ extension VTColor {
         CGColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
     }
 
-    var nsColor: NSColor {
-        NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
-    }
-
-    /// An `NSColor` (a colour panel's) in sRGB, rounded to 8 bits per channel; `nil` if it has no RGB form.
-    init?(nsColor: NSColor) {
-        guard let rgb = nsColor.usingColorSpace(.sRGB) else { return nil }
-        func channel(_ value: CGFloat) -> UInt8 { UInt8((min(max(value, 0), 1) * 255).rounded()) }
-        self.init(r: channel(rgb.redComponent), g: channel(rgb.greenComponent), b: channel(rgb.blueComponent))
-    }
-
     /// "#RRGGBB".
     var hexString: String { String(format: "#%02X%02X%02X", r, g, b) }
 
@@ -261,9 +251,9 @@ struct TerminalFonts {
             boldItalic = Self.face("JetBrainsMono-BoldItalic", size: size) ?? bold
             isBundledFont = true
         } else {
-            let system = NSFont.monospacedSystemFont(ofSize: size, weight: .regular) as CTFont
+            let system = Self.systemMonospaced(size: size, bold: false)
             regular = system
-            bold = NSFont.monospacedSystemFont(ofSize: size, weight: .bold) as CTFont
+            bold = Self.systemMonospaced(size: size, bold: true)
             italic = CTFontCreateCopyWithSymbolicTraits(system, size, nil, .traitItalic, .traitItalic) ?? system
             boldItalic = CTFontCreateCopyWithSymbolicTraits(bold, size, nil, .traitItalic, .traitItalic) ?? bold
             isBundledFont = false
@@ -274,27 +264,6 @@ struct TerminalFonts {
     nonisolated static func normalizedFamily(_ family: String?) -> String? {
         guard let family, !family.isEmpty, family != familyName else { return nil }
         return family
-    }
-
-    /// The four faces of an installed family (a missing bold or italic face reuses the closest one).
-    private static func installed(family: String, size: CGFloat) -> (CTFont, CTFont, CTFont, CTFont)? {
-        let manager = NSFontManager.shared
-        guard let regular = manager.font(withFamily: family, traits: [], weight: 5, size: size)
-                ?? manager.font(withFamily: family, traits: [.unboldFontMask], weight: 5, size: size) else { return nil }
-        let bold = manager.font(withFamily: family, traits: .boldFontMask, weight: 9, size: size) ?? regular
-        let italic = manager.font(withFamily: family, traits: .italicFontMask, weight: 5, size: size) ?? regular
-        let boldItalic = manager.font(withFamily: family, traits: [.boldFontMask, .italicFontMask], weight: 9, size: size)
-            ?? bold
-        return (regular as CTFont, bold as CTFont, italic as CTFont, boldItalic as CTFont)
-    }
-
-    /// The installed fixed-pitch families, sorted, JetBrains Mono (bundled, listed apart) excluded.
-    static func monospacedFamilies() -> [String] {
-        let manager = NSFontManager.shared
-        let names = manager.availableFontNames(with: .fixedPitchFontMask) ?? []
-        let families = Set(names.compactMap { NSFont(name: $0, size: 12)?.familyName })
-            .filter { !$0.hasPrefix(".") && $0 != familyName }
-        return families.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     func font(bold isBold: Bool, italic isItalic: Bool) -> CTFont {

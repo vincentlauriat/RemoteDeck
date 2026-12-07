@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Network
 import Observation
@@ -227,7 +226,7 @@ final class ReachabilityMonitor {
          notificationsEnabled: @escaping @MainActor () -> Bool,
          sessionState: @escaping @MainActor (UUID) -> WatchedSessionState,
          notificationCenter: NotificationCenter = .default,
-         workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter) {
+         workspaceCenter: NotificationCenter = PlatformLifecycle.systemCenter) {
         self.probe = probe
         self.clock = clock
         self.path = path
@@ -244,9 +243,9 @@ final class ReachabilityMonitor {
     func start() {
         guard !isRunning, !stopped else { return }
         isRunning = true
-        observe(notificationCenter, NSApplication.willTerminateNotification) { $0.stop() }
-        observe(workspaceCenter, NSWorkspace.willSleepNotification) { $0.systemWillSleep() }
-        observe(workspaceCenter, NSWorkspace.didWakeNotification) { $0.systemDidWake() }
+        observe(notificationCenter, PlatformLifecycle.willTerminate) { $0.stop() }
+        observe(workspaceCenter, PlatformLifecycle.willSleep) { $0.systemWillSleep() }
+        observe(workspaceCenter, PlatformLifecycle.didWake) { $0.systemDidWake() }
         path.start { [weak self] available in self?.networkChanged(available: available) }
         reconcileLoops()
     }

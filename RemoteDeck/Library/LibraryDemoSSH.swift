@@ -4,6 +4,10 @@ import Foundation
 import RemoteDeckCore
 import SSHKit
 
+/// The app module's protocol, named apart from the `LibraryDemo` type that shadows it (the module is
+/// `RemoteDeck` on macOS and `RemoteDeckMobile` on iOS, so it cannot be qualified).
+typealias FileTransferPanelsContract = FileTransferPanels
+
 /// `-LibraryDemo ssh` (plan Task 13): one "Raspberry" SSH machine (`pi@raspberrypi.local`, key
 /// `id_ed25519` in `~/.ssh`) with two forwards, connected at launch. The first Connect of the run
 /// shows the Host Key Sheet (a fake key); Trust opens a scripted shell (login banner, prompt, typed
@@ -292,7 +296,7 @@ extension LibraryDemo {
     /// Upload File… answers with a sample file written in the app's temporary folder (an accented
     /// name, 1.2 MB); Download File… saves into that folder. Never a real panel.
     @MainActor
-    struct FileTransferPanels: RemoteDeck.FileTransferPanels {
+    struct FileTransferPanels: FileTransferPanelsContract {
         static let sampleName = "config été.toml"
 
         /// Written once per run, then reused (the temporary folder keeps one copy).

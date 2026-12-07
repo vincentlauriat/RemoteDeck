@@ -1,4 +1,3 @@
-import AppKit
 import CloudKit
 import CoreData
 import Foundation
@@ -57,13 +56,20 @@ enum CloudSyncEntitlement {
     /// True when the app is signed with the iCloud container (a build from Vincent's team profile).
     /// False under `swift test`, for an ad-hoc or unsigned build (CI): sync then stays off whatever
     /// the setting, since opening a CloudKit store there fails.
+    /// iOS has no public entitlement query (`SecTask` is macOS-only), and an unsigned Simulator build
+    /// has no entitlements (a `CKContainer` would trap there): false on iOS until T10.3 gives the app a
+    /// real signal from its signing, so sync stays off, as in an unsigned macOS build.
     static var isPresent: Bool {
+        #if !os(macOS)
+        return false
+        #else
         guard let task = SecTaskCreateFromSelf(nil),
               let value = SecTaskCopyValueForEntitlement(
                 task, "com.apple.developer.icloud-container-identifiers" as CFString, nil),
               let containers = value as? [String]
         else { return false }
         return containers.contains(RemoteDeckSchema.cloudKitContainerIdentifier)
+        #endif
     }
 }
 
@@ -232,7 +238,7 @@ final class LibrarySync {
                 }
             })
             // Back to the app after a while: merge what the background imports brought.
-            observers.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification,
+            observers.append(center.addObserver(forName: PlatformLifecycle.didBecomeActive,
                                                 object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.mergeIfIdle() }
             })

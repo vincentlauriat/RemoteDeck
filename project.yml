@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: fr.vincentlauriat
   deploymentTarget:
     macOS: "15.0"
+    iOS: "26.0"
 
 packages:
   RFBKit:
@@ -29,6 +30,12 @@ packages:
 
 # Explicit scheme (otherwise xcodegen generates none → scheme lost on every regeneration).
 schemes:
+  RemoteDeckMobile:
+    build:
+      targets:
+        RemoteDeckMobile: all
+    run:
+      config: Debug
   RemoteDeck:
     build:
       targets:
@@ -123,6 +130,78 @@ targets:
         # sandbox; it needs the -spks / -spki mach-lookup exceptions in RemoteDeck.entitlements. No
         # Downloader service: network.client is already granted.
         SUEnableInstallerLauncherService: true
+
+  # iOS / iPadOS app (Step 10, docs/superpowers/specs/2026-12-07-ios-duo-design.md). It compiles the
+  # platform-free folders of RemoteDeck/ (models, services, localization) plus RemoteDeckMobile/.
+  # macOS-only code stays out by path: the AppKit views and windows, the updater, and every file
+  # named `*+macOS.swift` (the AppKit side of a seam whose protocol is shared).
+  RemoteDeckMobile:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: RemoteDeckMobile
+        excludes:
+          - "Info.plist"
+      - path: RemoteDeck
+        excludes:
+          - "**/*.entitlements"
+          - "Info.plist"
+          - "Assets.xcassets"
+          - "RemoteDeckApp.swift"
+          - "Views/**"
+          - "Updates/**"
+          - "**/*+macOS.swift"
+          - "Session/FramebufferView.swift"
+          - "Session/FramebufferDebugView.swift"
+          - "Session/SessionInputController.swift"
+          - "Session/SessionTabs.swift"
+          - "Session/SystemShortcutTap.swift"
+          - "SSH/TerminalView.swift"
+    dependencies:
+      - package: RFBKit
+      - package: RemoteDeckCore
+      - package: ClaudeKit
+      - package: SSHKit
+      - package: GhosttyVT
+        product: GhosttyEngine
+    settings:
+      base:
+        PRODUCT_NAME: RemoteDeck
+        PRODUCT_MODULE_NAME: RemoteDeckMobile
+        PRODUCT_BUNDLE_IDENTIFIER: fr.vincentlauriat.remotedeck
+        SWIFT_VERSION: "6.0"
+        MARKETING_VERSION: "1.1.2"
+        CURRENT_PROJECT_VERSION: "5"
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        # libghostty-vt's XCFramework has no x86_64 Simulator slice (ios-arm64-simulator only): the
+        # Simulator build is arm64 (Apple Silicon Macs).
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+        # Same App IDs as the Mac app: both are UNIVERSAL with iCloud and push (checked through the
+        # App Store Connect API, 2026-12-07), so automatic signing creates no new App ID.
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: Apple Development
+        DEVELOPMENT_TEAM: KFLACS69T9
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: fr.vincentlauriat.remotedeck.dev
+          PRODUCT_NAME: RemoteDeck Dev
+    info:
+      path: RemoteDeckMobile/Info.plist
+      properties:
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundleDisplayName: $(PRODUCT_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        NSBonjourServices:
+          - _rfb._tcp
+          - _net-assistant._udp
+        NSLocalNetworkUsageDescription: "RemoteDeck looks for Macs with Screen Sharing or Remote Management on your local network, and connects to the machines you add."
 
   RemoteDeckTests:
     type: bundle.unit-test

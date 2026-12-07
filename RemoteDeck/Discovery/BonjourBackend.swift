@@ -141,7 +141,12 @@ private final class ResolveOperation {
 enum LocalHost {
     /// This Mac's Bonjour host name (`<LocalHostName>.local`), so the panel does not list it.
     static var bonjourNames: Set<String> {
+        #if os(macOS)
         guard let name = SCDynamicStoreCopyLocalHostName(nil) as String? else { return [] }
         return ["\(name).local".lowercased()]
+        #else
+        // An iPhone or iPad offers no Screen Sharing service: nothing of its own to hide.
+        return []
+        #endif
     }
 }
