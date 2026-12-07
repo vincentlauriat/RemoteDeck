@@ -625,6 +625,10 @@ enum Strings {
             "resolution_probe_testing": "Vérification de l'écran distant…",
             "resolution_probe_found": "displayplacer trouvé, écran %@",
             "resolution_probe_failed": "Résolution : %@",
+            // iOS (T10.3)
+            "mobile_done": "OK",
+            "mobile_sessions_pending_title": "Sessions bientôt disponibles",
+            "mobile_sessions_pending_message": "Cette version pour iPhone et iPad gère déjà ta bibliothèque. Les sessions SSH et écran arrivent dans une prochaine version.",
         ],
         "en": [
             "app_name": "RemoteDeck",
@@ -1235,6 +1239,10 @@ enum Strings {
             "resolution_probe_testing": "Checking the remote display…",
             "resolution_probe_found": "displayplacer found, display %@",
             "resolution_probe_failed": "Resolution: %@",
+            // iOS (T10.3)
+            "mobile_done": "Done",
+            "mobile_sessions_pending_title": "Sessions coming soon",
+            "mobile_sessions_pending_message": "This iPhone and iPad version already manages your library. SSH and screen sessions arrive in an upcoming build.",
         ],
     ]
 }

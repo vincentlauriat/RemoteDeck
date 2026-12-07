@@ -39,7 +39,7 @@ struct SettingsView: View {
             Section { TerminalAppearanceSettings() }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 680)
+        .sheetFrame(width: 480, height: 680)
     }
 
     private var general: some View {
@@ -131,7 +131,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 600)
+        .sheetFrame(width: 480, height: 600)
     }
 
     static func titleKey(_ provider: AssistantProvider) -> String {
@@ -172,7 +172,7 @@ private struct ThirdPartyNoticesView: View {
             }
         }
         .padding(20)
-        .frame(width: 620, height: 520)
+        .sheetFrame(width: 620, height: 520)
     }
 }
 

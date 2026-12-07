@@ -2,12 +2,6 @@ import SwiftUI
 import SwiftData
 import RemoteDeckCore
 
-/// A request to open the Machine Editor; the model is built once, when the request is made.
-struct EditorRequest: Identifiable {
-    let id = UUID()
-    let model: MachineEditorModel
-}
-
 /// Library Window (AppFlow › Library Window): sidebar with Favorites, groups and ungrouped
 /// machines, live search, detail pane, Machine Editor sheet.
 struct LibraryView: View {

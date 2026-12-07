@@ -92,9 +92,9 @@ struct TerminalAppearanceSettings: View {
 
     private func binding(_ slot: TerminalTheme.Slot) -> Binding<Color> {
         Binding(
-            get: { Color(nsColor: theme.color(slot).nsColor) },
+            get: { theme.color(slot).color },
             set: { color in
-                guard let value = VTColor(nsColor: NSColor(color)) else { return }
+                guard let value = VTColor(color: color) else { return }
                 settings.setTerminalColor(slot, to: value, isDark: isDark)
             })
     }
@@ -106,7 +106,7 @@ private struct TerminalPreview: View {
     let theme: TerminalTheme
     let fonts: TerminalFonts
 
-    private func color(_ slot: TerminalTheme.Slot) -> Color { Color(nsColor: theme.color(slot).nsColor) }
+    private func color(_ slot: TerminalTheme.Slot) -> Color { theme.color(slot).color }
 
     private func run(_ text: String, _ slot: TerminalTheme.Slot, bold: Bool = false,
                      background: TerminalTheme.Slot? = nil) -> AttributedString {

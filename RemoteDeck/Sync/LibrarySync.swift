@@ -53,23 +53,31 @@ struct CloudKitAccountStatusProvider: CloudAccountStatusProviding {
 
 /// What the signature of this process allows.
 enum CloudSyncEntitlement {
+    /// The Info.plist key the iOS build fills from `CODE_SIGNING_ALLOWED` (`project.yml`).
+    static let signedInfoKey = "RemoteDeckCodeSigned"
+
     /// True when the app is signed with the iCloud container (a build from Vincent's team profile).
     /// False under `swift test`, for an ad-hoc or unsigned build (CI): sync then stays off whatever
     /// the setting, since opening a CloudKit store there fails.
     /// iOS has no public entitlement query (`SecTask` is macOS-only), and an unsigned Simulator build
-    /// has no entitlements (a `CKContainer` would trap there): false on iOS until T10.3 gives the app a
-    /// real signal from its signing, so sync stays off, as in an unsigned macOS build.
+    /// has no entitlements (a `CKContainer` would trap there): the build records whether it was signed
+    /// (`signedInfoKey`), and a signed iOS build always carries `RemoteDeckMobile.entitlements`.
     static var isPresent: Bool {
-        #if !os(macOS)
-        return false
-        #else
+        #if os(macOS)
         guard let task = SecTaskCreateFromSelf(nil),
               let value = SecTaskCopyValueForEntitlement(
                 task, "com.apple.developer.icloud-container-identifiers" as CFString, nil),
               let containers = value as? [String]
         else { return false }
         return containers.contains(RemoteDeckSchema.cloudKitContainerIdentifier)
+        #else
+        return isSigned(infoValue: Bundle.main.object(forInfoDictionaryKey: signedInfoKey))
         #endif
+    }
+
+    /// `YES` only: a missing key, `NO` (`CODE_SIGNING_ALLOWED=NO`) or an unexpanded `$(...)` is unsigned.
+    static func isSigned(infoValue: Any?) -> Bool {
+        (infoValue as? String)?.uppercased() == "YES"
     }
 }
 

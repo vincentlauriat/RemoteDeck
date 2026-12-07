@@ -4,9 +4,9 @@ extension StatusPresentation {
     /// DesignBrief › Colors: green online, red offline, grey otherwise (unknown, network down, not watched).
     var color: Color {
         switch self {
-        case .online: Color(nsColor: .systemGreen)
-        case .offline: Color(nsColor: .systemRed)
-        case .checking, .networkUnavailable, .localNetworkDenied, .notWatched: Color(nsColor: .systemGray)
+        case .online: .green
+        case .offline: .red
+        case .checking, .networkUnavailable, .localNetworkDenied, .notWatched: .gray
         }
     }
 
@@ -85,7 +85,7 @@ struct NotificationPermissionNotice: View {
             }
         }
         .task { await permission.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: PlatformLifecycle.didBecomeActive)) { _ in
             Task { await permission.refresh() }
         }
     }

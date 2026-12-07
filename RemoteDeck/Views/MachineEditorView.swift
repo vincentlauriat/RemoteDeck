@@ -2,6 +2,12 @@ import SwiftUI
 import RemoteDeckCore
 import SSHKit
 
+/// A request to open the Machine Editor; the model is built once, when the request is made.
+struct EditorRequest: Identifiable {
+    let id = UUID()
+    let model: MachineEditorModel
+}
+
 /// Machine Editor sheet (AppFlow › Machine Editor, DesignBrief › Machine Editor): kind first,
 /// inline red errors under the fields, Test next to Save, Esc cancels, ⌘S saves. SSH machines
 /// (DesignBrief › Machine Editor, SSH) show the authentication method and the port forwards instead of
@@ -50,7 +56,7 @@ struct MachineEditorView: View {
                             // T5.3 H1: a public IP literal; the session asks again at connect time.
                             Label(settings.t("editor_public_host"), systemImage: "exclamationmark.shield.fill")
                                 .font(.system(size: 11))
-                                .foregroundStyle(Color(nsColor: .systemOrange))
+                                .foregroundStyle(.orange)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -149,7 +155,7 @@ struct MachineEditorView: View {
             footer
                 .padding(20)
         }
-        .frame(width: 460)
+        .sheetFrame(width: 460)
         .onDisappear { model.cancelTest() }
         .sheet(item: sheetBinding) { sheet in
             sheetView(sheet)

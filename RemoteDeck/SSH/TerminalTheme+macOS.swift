@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import CoreText
 import GhosttyEngine
 
@@ -13,6 +14,12 @@ extension VTColor {
         func channel(_ value: CGFloat) -> UInt8 { UInt8((min(max(value, 0), 1) * 255).rounded()) }
         self.init(r: channel(rgb.redComponent), g: channel(rgb.greenComponent), b: channel(rgb.blueComponent))
     }
+
+    /// The colour a SwiftUI `ColorPicker` shows (Settings › Terminal).
+    var color: Color { Color(nsColor: nsColor) }
+
+    /// A SwiftUI `ColorPicker`'s colour, through `init?(nsColor:)`.
+    init?(color: Color) { self.init(nsColor: NSColor(color)) }
 }
 
 /// The macOS side of `TerminalFonts` (T10.2): installed families through `NSFontManager`.

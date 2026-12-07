@@ -49,7 +49,7 @@ struct SSHConfigImportSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 420)
+        .sheetFrame(width: 420)
         .interactiveDismissDisabled()
     }
 
