@@ -1,4 +1,5 @@
 import CoreGraphics
+import Observation
 
 /// A hinge's status as UIKit reports it (`UIHinge.Status`, iOS 27.1), without UIKit.
 enum HingeStatus: Equatable {
@@ -18,24 +19,78 @@ enum FoldPosture: Equatable {
     case normal
     /// Half open, held laptop-style: the session above the hinge, the keyboard and its key row below it.
     case tabletop
+    /// Folded into an A on the outer display, landscape: the session alone, to watch, no keyboard and no bars.
+    case tent
 
     /// A partially open hinge counts as tabletop between these angles (radians, 15° to 165°): outside them
     /// the device is practically closed or flat, whatever the status says.
     static let tabletopAngles: ClosedRange<Double> = 0.26...2.88
 
+    /// A hinge folded this far onto the outer display enters the tent (radians, 20° to 110°). Measured on the
+    /// iPhone Duo: tent reads `closed` at 33.6° (Tether, 2026-12-03) and 51.9° (RemoteDeck probe, 2026-12-08),
+    /// folded flat `closed` at 0°.
+    static let tentAngles: ClosedRange<Double> = 0.35...1.92
+    /// Once in the tent, it holds over this wider range (12° to 125°), so a reading jittering at an edge does not
+    /// toggle it.
+    static let tentHoldAngles: ClosedRange<Double> = 0.21...2.18
+
     /// The fold runs horizontally when the screen is portrait-shaped: the Duo's inner display (669×951 pt) is
     /// two outer displays stacked, so the fold halves its long side. The screen, not the window, decides.
     static func foldIsHorizontal(screen: CGSize) -> Bool { screen.height > screen.width }
 
-    /// Tabletop: the inner display (regular width), partially open within `tabletopAngles` (a status without
-    /// an angle counts as half open), fold across the window. No hinge (any other device, iOS before 27.1),
-    /// closed, fully open or unknown: normal.
-    static func posture(hinge: HingeReading?, regularWidth: Bool, screen: CGSize) -> FoldPosture {
-        guard let hinge, hinge.status == .partiallyOpen, regularWidth, foldIsHorizontal(screen: screen) else {
-            return .normal
+    /// - Tabletop: the inner display (regular width), partially open within `tabletopAngles` (a status without
+    ///   an angle counts as half open), fold across the window.
+    /// - Tent: the outer display (compact width) in landscape, the hinge `closed` within `tentAngles`
+    ///   (`tentHoldAngles` when `wasTent`). Unfolding reads `partiallyOpen`, so it never counts.
+    /// No hinge (any other device, iOS before 27.1), unknown, closed flat or fully open: normal.
+    static func posture(hinge: HingeReading?, regularWidth: Bool, screen: CGSize, wasTent: Bool = false) -> FoldPosture {
+        guard let hinge else { return .normal }
+        if hinge.status == .partiallyOpen, regularWidth, foldIsHorizontal(screen: screen),
+           tabletopAngles.contains(hinge.angle ?? .pi / 2) {
+            return .tabletop
         }
-        let angle = hinge.angle ?? .pi / 2
-        return tabletopAngles.contains(angle) ? .tabletop : .normal
+        if hinge.status == .closed, !regularWidth, screen.width > screen.height, let angle = hinge.angle,
+           (wasTent ? tentHoldAngles : tentAngles).contains(angle) {
+            return .tent
+        }
+        return .normal
+    }
+}
+
+/// Holds a screen's posture while the hinge moves: every change applies at once, except entering the tent, which
+/// waits until the reading has held for `tentSettle`. Unfolding passes through the tent angles on the outer
+/// display; a brief pass must not flash the tent layout (Tether's `SettledWindowLayout`).
+@MainActor @Observable
+final class SettledPosture {
+    private(set) var posture: FoldPosture = .normal
+    @ObservationIgnored private var isSet = false
+    @ObservationIgnored private let tentSettle: Duration
+    @ObservationIgnored private var pending: Task<Void, Never>?
+
+    init(tentSettle: Duration = .milliseconds(500)) {
+        self.tentSettle = tentSettle
+    }
+
+    /// The first proposal applies at once (a screen opens in its posture, tent included).
+    func propose(_ next: FoldPosture) {
+        pending?.cancel()
+        pending = nil
+        guard isSet else {
+            isSet = true
+            posture = next
+            return
+        }
+        guard next != posture else { return }
+        guard next == .tent else {
+            posture = next
+            return
+        }
+        let delay = tentSettle
+        pending = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.posture = next
+        }
     }
 }
 

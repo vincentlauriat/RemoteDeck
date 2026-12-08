@@ -20,12 +20,19 @@ struct MobileTerminalSessionView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var hinge: HingeReading?
     @State private var screenSize: CGSize = .zero
+    @State private var settled = SettledPosture()
+
+    /// The posture the hinge reads now; `settled` applies it (entering the tent waits half a second).
+    private var proposedPosture: FoldPosture {
+        FoldPosture.posture(hinge: hinge, regularWidth: sizeClass == .regular, screen: screenSize,
+                            wasTent: settled.posture == .tent)
+    }
 
     /// iPhone Duo half open (Design › Foldable layout): the session above the hinge, the keyboard and the key
     /// row below it, no navigation bar.
-    private var isTabletop: Bool {
-        FoldPosture.posture(hinge: hinge, regularWidth: sizeClass == .regular, screen: screenSize) == .tabletop
-    }
+    private var isTabletop: Bool { settled.posture == .tabletop }
+    /// iPhone Duo folded into an A on its outer display: the session alone, to watch; no keyboard, no bars.
+    private var isTent: Bool { settled.posture == .tent }
 
     private var appearance: TerminalAppearance {
         TerminalAppearance(theme: settings.terminalTheme(isDark: colorScheme == .dark),
@@ -48,7 +55,7 @@ struct MobileTerminalSessionView: View {
                 #if DEBUG
                 .overlay {
                     PostureProbeOverlay(window: proxy.size, insets: proxy.safeAreaInsets, hinge: hinge,
-                                        screen: screenSize, posture: isTabletop ? .tabletop : .normal,
+                                        screen: screenSize, posture: settled.posture,
                                         geometry: geometry, terminalView: surface?.view as? TerminalView)
                 }
                 #endif
@@ -66,7 +73,8 @@ struct MobileTerminalSessionView: View {
             }
             .navigationTitle(terminal.target.name)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(isTabletop ? .hidden : .automatic, for: .navigationBar)
+            .toolbar(isTabletop || isTent ? .hidden : .automatic, for: .navigationBar)
+            .statusBarHidden(isTent)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(settings.t("session_disconnect"), role: .close) { onClose() }
@@ -83,7 +91,8 @@ struct MobileTerminalSessionView: View {
             }
         }
         .onAppear(perform: attachSurface)
-        .onChange(of: isTabletop, initial: true) { _, tabletop in enterPosture(tabletop: tabletop) }
+        .onChange(of: proposedPosture, initial: true) { _, posture in settled.propose(posture) }
+        .onChange(of: settled.posture, initial: true) { old, posture in enterPosture(posture, from: old) }
         .onChange(of: appearance) { _, new in surface?.apply(new) }
         .onChange(of: terminal.phase) { _, phase in focusIfConnected(phase) }
         .sheet(item: $editorRequest) { request in
@@ -140,13 +149,18 @@ struct MobileTerminalSessionView: View {
     }
 
     /// Entering tabletop: the key row moves onto the keys, and the keyboard rises once the layout is in place.
-    private func enterPosture(tabletop: Bool) {
+    /// Entering the tent: the keyboard goes down (it only watches); leaving it raises the keyboard again.
+    private func enterPosture(_ posture: FoldPosture, from old: FoldPosture) {
         guard let view = surface?.view as? TerminalView else { return }
-        view.usesInlineAccessory = tabletop
-        guard tabletop, terminal.phase == .connected else { return }
+        view.usesInlineAccessory = posture == .tabletop
+        if posture == .tent {
+            _ = view.resignFirstResponder()
+            return
+        }
+        guard terminal.phase == .connected, posture == .tabletop || old == .tent else { return }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(350))
-            if !view.isFirstResponder { _ = view.becomeFirstResponder() }
+            if !view.isFirstResponder, !isTent { _ = view.becomeFirstResponder() }
         }
     }
 
@@ -218,7 +232,7 @@ struct MobileTerminalSessionView: View {
 
     /// The terminal takes the keyboard once the shell is up (AppFlow: "Terminal shown and focused").
     private func focusIfConnected(_ phase: TerminalSessionModel.Phase) {
-        guard phase == .connected, let view = surface?.view else { return }
+        guard phase == .connected, !isTent, let view = surface?.view else { return }
         Task { @MainActor in if !view.isFirstResponder { _ = view.becomeFirstResponder() } }
     }
 

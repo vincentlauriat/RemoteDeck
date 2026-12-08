@@ -334,7 +334,7 @@ Design: `docs/superpowers/specs/2026-12-07-ios-duo-design.md`. Same names as on 
 | Screen Session | Full screen with an auto-hiding toolbar: keyboard, modifiers, input mode (trackpad / direct), Send clipboard, keys menu, Disconnect | Pinch zoom, pan; public-address sheet as on the Mac |
 | Settings | In-app screen: appearance, language, iCloud Sync, Terminal (font, size, theme, ⌥ as Meta), default input mode | The Mac's Settings (General and Terminal tabs) in a sheet with Done; no Assistant or Status Notifications section in iOS v1 (assistants later) |
 
-- **Fold transitions (Duo):** folded → unfolded keeps the open session and shows the library beside it; unfolded → folded keeps the session full screen. Half-open (tabletop): the session above the hinge, the input surface (keys, and a trackpad pad for a screen session) below. No reconnect on any fold change.
+- **Fold transitions (Duo):** folded → unfolded keeps the open session and shows the library beside it; unfolded → folded keeps the session full screen. Half-open (tabletop): the session above the hinge, the input surface (keys, and a trackpad pad for a screen session) below. Tent (folded into an A on the outer display, landscape): the session alone to watch, keyboard down, no bars; unfolding brings the keyboard back. No reconnect on any fold change.
 - **Background:** leaving the app closes sessions cleanly (input released, records closed); returning reconnects each one once ("Reconnecting…" over the last frame), then "Connection lost" with Retry if it fails.
 - **Several sessions:** iPhone shows one at a time with a session switcher in the toolbar; iPad may show one per window.
 

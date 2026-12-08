@@ -179,6 +179,10 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
 - As built for the terminal (2026-12-08, from Tether): `FoldPosture.posture(hinge:regularWidth:screen:)` → `.tabletop`
   or `.normal`; `TabletopGeometry` puts the key row 80 pt below the hinge (the keyboard frame iOS declares starts
   above the hinge but is transparent down to the keys, so an input accessory would sit in the fold).
+  Tent (2026-12-08, from Tether): the outer display (compact) in landscape with the hinge `closed` between 20° and
+  110° (held to 12°–125° once in it) → `.tent`: the session alone, to watch (keyboard down, navigation and status
+  bars hidden); `SettledPosture` applies every change at once except entering the tent, which waits 500 ms so
+  unfolding does not flash it. Measured on the Duo with the Debug `PostureProbe`: tent `closed` at 51.9°, 678×466.
 - `FoldPosture` (pure, shared, tested): `posture(status:angle:size:)` → `.folded` (outer screen),
   `.flat` (unfolded), `.tabletop` (partially open, angle in a range, landscape hinge) and `.unknown`.
 - `HingeObserver`: a thin `UIHingeInteraction` adapter (`@available(iOS 27.1, *)`), publishing the

@@ -104,6 +104,7 @@ SF Pro (system font) only; SF Mono for hosts, ports and logs.
 - Terminal: JetBrains Mono (bundled), default size 13 pt on the folded Duo / iPhone, 14 pt unfolded / iPad; the theme follows Settings › Terminal.
 - Screen session: the remote framebuffer edge to edge, toolbar auto-hidden after 3 s, a soft remote-cursor indicator in trackpad mode.
 - Duo tabletop: the hinge line is never crossed by content; the lower half uses the `.bar` material.
+- Duo tent: the session fills the outer display, status bar and navigation bar hidden, no keyboard.
 - App icon: the same drawing rendered at iOS sizes (single 1024 + dark and tinted variants).
 
 ## Required assets
