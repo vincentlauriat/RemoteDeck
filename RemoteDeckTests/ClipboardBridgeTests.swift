@@ -47,9 +47,13 @@ struct ClipboardBridgeTests {
         #expect(!bridge.offer(String(repeating: "x", count: ServerMessageDecoder.maxCutTextLength + 1)))
         #expect(sent.tooLarge == 1)
 
+        bridge.sessionStopped()
+        #expect(bridge.remoteText == nil)
+        bridge.sessionStarted()
+        bridge.receive("again")
         bridge.isEnabled = false
         #expect(bridge.remoteText == nil)
-        #expect(offered == ["remote", nil])
+        #expect(offered == ["remote", nil, "again", nil])
         #expect(!bridge.offer("off"))
     }
 

@@ -78,7 +78,8 @@ final class ClipboardBridge {
     }
 
     let mode: Mode
-    /// Explicit mode: the latest text from the server (sanitized), until sharing is turned off.
+    /// Explicit mode: the latest text from the server (sanitized), until the session stops or sharing is
+    /// turned off.
     private(set) var remoteText: String? {
         didSet { if remoteText != oldValue { onRemoteText(remoteText) } }
     }
@@ -139,6 +140,7 @@ final class ClipboardBridge {
     func sessionStopped() {
         isRunning = false
         pendingRemote = nil
+        remoteText = nil   // never offered for another host after Edit and reconnect
         updatePolling()
     }
 
