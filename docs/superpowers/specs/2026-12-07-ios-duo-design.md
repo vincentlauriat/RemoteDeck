@@ -248,6 +248,9 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
   Duo is unfolded. The remote screen or terminal needs the whole display, the cover stays presented across a
   fold or unfold (the same view is re-laid out, nothing reconnects), and tabletop and tent already hide every
   bar from a full-screen session. Several sessions side by side are the iPad's (T10.8: one session per scene).
+- iPad (T10.8): Connect starts the session, then `openWindow(id: "session", value: machineID)`;
+  `MobileSessionWindow` shows only a session already in `SessionManager` (a restored window finds none and
+  closes); Disconnect, the window's close control or ⌘W end it. Each window gets the `ModelContainer` itself.
 - Sessions live in `SessionManager`, never in a view: a fold/unfold only re-lays out the same
   `FramebufferUIView` / `TerminalUIView` (the terminal resizes its grid: one `resize` to the shell).
 

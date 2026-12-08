@@ -11,6 +11,9 @@ struct MobileLibraryView: View {
     @Environment(SessionManager.self) private var sessions
     @Environment(ReachabilityMonitor.self) private var reachability
     @Environment(StatusNotificationRouter.self) private var notificationRouter
+    /// iPad (T10.8): a session opens in its own window; iPhone and the Duo show it full screen.
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
+    @Environment(\.openWindow) private var openWindow
     @Query private var machines: [Machine]
     @Query private var groups: [MachineGroup]
     @Bindable var model: MachineLibraryModel
@@ -112,6 +115,12 @@ struct MobileLibraryView: View {
             if LibraryDemo.opensEditor { openEditor(for: machines.sorted { $0.name < $1.name }.first) }
             if LibraryDemo.opensDiscovery { openDiscovery() }
             if LibraryDemo.showsSync { showsSettings = true }
+            if !demoSessionOpened, supportsMultipleWindows, LibraryDemo.opensSessions {
+                demoSessionOpened = true
+                for name in Array(Set(LibraryDemo.sessionMachineNames)).sorted().prefix(2) {
+                    if let machine = machines.first(where: { $0.name == name }) { connect(machine) }
+                }
+            }
             if !demoSessionOpened, let name = demoSessionMachineName,
                let machine = machines.first(where: { $0.name == name }) {
                 demoSessionOpened = true
@@ -197,15 +206,24 @@ struct MobileLibraryView: View {
             Button { showsSettings = true } label: {
                 Label(settings.t("settings_title"), systemImage: "gearshape")
             }
+            .keyboardShortcut(libraryShortcut(","))
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { openDiscovery() } label: {
                 Label(settings.t("discover"), systemImage: "antenna.radiowaves.left.and.right")
             }
+            .keyboardShortcut(libraryShortcut("d"))
             Button { openEditor(for: nil) } label: {
                 Label(settings.t("add_machine"), systemImage: "plus")
             }
+            .keyboardShortcut(libraryShortcut("n"))
         }
+    }
+
+    /// The library's shortcuts only while no session covers it (iPhone, Duo): with a hardware keyboard,
+    /// ⌘N or ⌘D typed into a session belongs to the remote machine.
+    private func libraryShortcut(_ key: KeyEquivalent) -> KeyboardShortcut? {
+        openTerminal == nil && openScreen == nil ? KeyboardShortcut(key) : nil
     }
 
     // MARK: Actions
@@ -248,6 +266,15 @@ struct MobileLibraryView: View {
     /// The session starts (or the running one is kept) once, here, before its screen shows.
     private func connect(_ machine: Machine) {
         guard machine.canConnect else { return }
+        if supportsMultipleWindows {
+            // The session starts (or the running one is kept) here; its window only shows it, and
+            // opening the same id again brings that window forward.
+            let started = machine.kindValue == .ssh
+                ? sessions.terminal(for: machine.id) != nil
+                : sessions.session(for: machine.id) != nil
+            if started { openWindow(id: MobileSessionWindow.id, value: machine.id) }
+            return
+        }
         if machine.kindValue == .ssh {
             guard let terminal = sessions.terminal(for: machine.id) else { return }
             openTerminal = OpenTerminal(id: machine.id, terminal: terminal)
