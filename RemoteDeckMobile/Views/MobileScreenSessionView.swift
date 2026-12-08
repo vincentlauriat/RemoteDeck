@@ -69,9 +69,6 @@ struct MobileScreenSessionView: View {
                 .presentationDetents([.medium])
                 .interactiveDismissDisabled()
         }
-        .onChange(of: session.phase) { _, phase in
-            if phase == .connected { view?.startCapture() }
-        }
     }
 
     // MARK: Toolbar
@@ -131,6 +128,9 @@ struct MobileScreenSessionView: View {
         created.input.mode = mode
         created.onZoomChange = { zoom in zoomed = zoom > 1 }
         created.onSoftwareKeyboardChange = { shown in keyboardShown = shown }
+        created.onCaptureChange = { [weak session] capturing in
+            session?.inputStateChanged(capturing: capturing, systemShortcutsAvailable: false)
+        }
         if session.phase == .connected { created.startCapture() }
     }
 

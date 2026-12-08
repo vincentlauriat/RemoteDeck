@@ -226,6 +226,44 @@ struct TouchInputControllerTests {
                                  pointer(0, 500, 250), .keyEvent(down: false, key: shift)])
     }
 
+    @Test func releasingCommandStopsTheRepeatOfCommandZ() {
+        let (input, box) = controller()
+        input.hardwareKeyDown(usage: 0xE3, characters: "", charactersIgnoringModifiers: "")
+        input.hardwareKeyDown(usage: 0x1D, characters: "z", charactersIgnoringModifiers: "z")
+        input.hardwareKeyUp(usage: 0xE3)
+        #expect(input.repeatingKey == nil)
+        let count = box.messages.count
+        input.repeatHeldKey()   // a plain "z" would be typed again
+        #expect(box.messages.count == count)
+        input.hardwareKeyUp(usage: 0x1D)
+    }
+
+    @Test func aSecondFingerInterruptingADirectDragReleasesTheStickyModifier() {
+        let (input, box) = controller(.direct)
+        input.accessory(.command)
+        input.touchesChanged(count: 1, centroid: CGPoint(x: 100, y: 50), time: 0, geometry: geometry)
+        input.touchesChanged(count: 1, centroid: CGPoint(x: 150, y: 50), time: 0.1, geometry: geometry)
+        #expect(input.buttonHeld)
+        input.touchesChanged(count: 2, centroid: CGPoint(x: 160, y: 50), time: 0.15, geometry: geometry)
+        #expect(!input.buttonHeld)
+        #expect(input.stickyModifiers.isEmpty)
+        #expect(box.messages.last == .keyEvent(down: false, key: ModifierProfile.appleRemoteDesktop.command(right: false)))
+    }
+
+    @Test func aSmallerRemoteScreenBringsThePointerBack() {
+        let (input, _) = controller()
+        var marker: CGPoint?
+        input.onCursorChange = { marker = $0 }
+        input.touchesChanged(count: 1, centroid: CGPoint(x: 100, y: 100), time: 0, geometry: geometry)
+        input.touchesChanged(count: 1, centroid: CGPoint(x: 300, y: 200), time: 0.05, geometry: geometry)
+        #expect(input.cursor == CGPoint(x: 900, y: 450))
+        let smaller = FramebufferGeometry(remoteWidth: 800, remoteHeight: 400,
+                                          viewSize: CGSize(width: 500, height: 250), backingScale: 2, mode: .fit)
+        input.clampCursor(to: smaller)
+        #expect(input.cursor == CGPoint(x: 799, y: 399))
+        #expect(marker == CGPoint(x: 799, y: 399))
+    }
+
     @Test func softwareKeyboardReturnBackspaceAndRowKeys() {
         let (input, box) = controller()
         input.typeText("\n")

@@ -131,7 +131,10 @@ final class TouchInputController {
             }
         case .one(var finger):
             if count >= 2 {
-                if finger.pressed { emit(translator.pointerButton(.left, down: false, at: nil, modifierFlags: modifierFlags)) }
+                if finger.pressed {
+                    emit(translator.pointerButton(.left, down: false, at: nil, modifierFlags: modifierFlags))
+                    consumeSticky()
+                }
                 lastTap = nil
                 gesture = .multi(MultiFinger(count: count, last: centroid, startTime: time))
             } else {
@@ -298,6 +301,17 @@ final class TouchInputController {
         return cursor
     }
 
+    /// The remote screen got smaller: the pointer is brought back onto it (no message: the next move or
+    /// click carries the new position).
+    func clampCursor(to geometry: FramebufferGeometry) {
+        guard let cursor, geometry.remoteWidth > 0, geometry.remoteHeight > 0 else { return }
+        let clamped = CGPoint(x: min(cursor.x, CGFloat(geometry.remoteWidth - 1)),
+                              y: min(cursor.y, CGFloat(geometry.remoteHeight - 1)))
+        guard clamped != cursor else { return }
+        self.cursor = clamped
+        onCursorChange?(clamped)
+    }
+
     private func moveCursor(to point: CGPoint, geometry: FramebufferGeometry) {
         let clamped = CGPoint(x: min(max(point.x, 0), CGFloat(max(geometry.remoteWidth - 1, 0))),
                               y: min(max(point.y, 0), CGFloat(max(geometry.remoteHeight - 1, 0))))
@@ -327,6 +341,7 @@ final class TouchInputController {
         }
         if HIDKeyboard.isModifier(usage: usage), let code = HIDKeyboard.macKeyCode(forUsage: usage) {
             heldModifierUsages.insert(usage)
+            repeatingKey = nil   // the repeat would go on with other modifiers than the key's
             emit(translator.flagsChanged(KeyInput(keyCode: code, modifierFlags: modifierFlags)))
             return
         }
@@ -343,6 +358,7 @@ final class TouchInputController {
         if usage == HIDKeyboard.capsLockUsage { return }
         if HIDKeyboard.isModifier(usage: usage), let code = HIDKeyboard.macKeyCode(forUsage: usage) {
             heldModifierUsages.remove(usage)
+            repeatingKey = nil   // ⌘Z held, ⌘ released: no plain "z" repeated
             emit(translator.flagsChanged(KeyInput(keyCode: code, modifierFlags: modifierFlags)))
             return
         }

@@ -15,7 +15,7 @@ import RFBKit
 ///
 /// The server sends the pointer's shape apart from the picture (RFBKit asks for the cursor
 /// pseudo-encoding), so the view draws its own arrow where the remote pointer is.
-final class FramebufferUIView: UIView, UIKeyInput {
+final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
     let input = TouchInputController()
 
     override class var layerClass: AnyClass { CAMetalLayer.self }
@@ -26,8 +26,11 @@ final class FramebufferUIView: UIView, UIKeyInput {
             guard renderer !== oldValue else { return }
             oldValue?.onChange = nil
             renderer?.onChange = { [weak self] in
-                self?.redraw.contentChanged()
-                self?.updateCursorMarker()
+                guard let self else { return }
+                self.redraw.contentChanged()
+                // A smaller remote screen (DesktopSize, resolution adaptation) keeps the pointer on it.
+                if let geometry = self.geometry { self.input.clampCursor(to: geometry) }
+                self.updateCursorMarker()
             }
             metalLayer.device = renderer?.device
             redraw.contentChanged()
@@ -50,6 +53,9 @@ final class FramebufferUIView: UIView, UIKeyInput {
     var onZoomChange: ((CGFloat) -> Void)?
     /// Called when the software keyboard shows or hides (the toolbar's keyboard button).
     var onSoftwareKeyboardChange: ((Bool) -> Void)?
+    /// The view took or gave back the keyboard (`SessionModel.inputStateChanged`: an automatic
+    /// reconnect takes it back only if the view had it).
+    var onCaptureChange: ((Bool) -> Void)?
     /// Frames drawn, for tests.
     private(set) var drawCount = 0
     var isDisplayLinkRunning: Bool { displayLink.map { !$0.isPaused } ?? false }
@@ -90,6 +96,7 @@ final class FramebufferUIView: UIView, UIKeyInput {
         backgroundColor = .black
         isMultipleTouchEnabled = true
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
+        pinch.delegate = self   // two fingers only: never takes over a three-finger pan
         addGestureRecognizer(pinch)   // cancels the touches it takes: no stray click or scroll
         let arrow = UIImage(systemName: "cursorarrow", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20))
         cursorMarker.image = arrow?.withTintColor(.white, renderingMode: .alwaysOriginal)
@@ -203,6 +210,11 @@ final class FramebufferUIView: UIView, UIKeyInput {
         if changed { onZoomChange?(zoom) }
     }
 
+    override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        guard recognizer is UIPinchGestureRecognizer else { return super.gestureRecognizerShouldBegin(recognizer) }
+        return recognizer.numberOfTouches == 2
+    }
+
     @objc private func pinched(_ recognizer: UIPinchGestureRecognizer) {
         switch recognizer.state {
         case .began:
@@ -227,7 +239,9 @@ final class FramebufferUIView: UIView, UIKeyInput {
 
     /// The trackpad pointer pulls a zoomed screen along when it reaches an edge.
     private func cursorMoved() {
-        if input.mode == .trackpad, zoom > 1, let geometry, let cursor = input.cursor {
+        // Zoomed, or Actual size larger than the view: either way part of the screen is out of sight.
+        if input.mode == .trackpad, let geometry, let cursor = input.cursor,
+           geometry.contentRect.width > geometry.viewSize.width || geometry.contentRect.height > geometry.viewSize.height {
             let point = geometry.viewPoint(forRemotePoint: cursor)
             let offset = FramebufferZoom.offset(revealing: point, margin: 24, from: redraw.scrollOffset, in: geometry)
             if offset != redraw.scrollOffset { redraw.setScrollOffset(offset) }
@@ -249,6 +263,11 @@ final class FramebufferUIView: UIView, UIKeyInput {
 
     // MARK: Touches
 
+    /// The finger of a one-finger gesture, to tell it from another finger landing as it lifts.
+    private var oneTouch: UITouch?
+    /// Fingers whose gesture `reportChanged` already ended; their own `touchesEnded` is ignored.
+    private var endedEarly: Set<ObjectIdentifier> = []
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         // A touch takes the hardware keyboard back (after a sheet, or a keyboard dismissed).
         if !isFirstResponder { _ = becomeFirstResponder() }
@@ -260,17 +279,35 @@ final class FramebufferUIView: UIView, UIKeyInput {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        let remaining = activeTouches(event).subtracting(touches)
-        input.touchesEnded(remaining: remaining.count, centroid: centroid(touches),
-                           time: touches.first?.timestamp ?? 0, geometry: geometry)
+        // A finger whose gesture was already ended when another landed in the same event.
+        let lifted = touches.filter { endedEarly.remove(ObjectIdentifier($0)) == nil }
+        if let oneTouch, lifted.contains(oneTouch) { self.oneTouch = nil }
+        guard !lifted.isEmpty else { return }
+        let remaining = activeTouches(event).subtracting(lifted)
+        input.touchesEnded(remaining: remaining.count, centroid: centroid(lifted),
+                           time: lifted.first?.timestamp ?? 0, geometry: geometry)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        oneTouch = nil
+        endedEarly.removeAll()
         input.touchesCancelled()
     }
 
     private func reportChanged(_ touches: Set<UITouch>, event: UIEvent?) {
         let active = activeTouches(event).union(touches.filter { $0.phase != .ended && $0.phase != .cancelled })
+        if active.count == 1, let only = active.first {
+            if let tracked = oneTouch, tracked !== only, !active.contains(tracked) {
+                // One finger lifted as another landed: the first one's gesture ends before the new one
+                // starts (else the pointer jumps to the new finger, or a direct-mode drag starts).
+                endedEarly.insert(ObjectIdentifier(tracked))
+                input.touchesEnded(remaining: 0, centroid: tracked.location(in: self),
+                                   time: only.timestamp, geometry: geometry)
+            }
+            oneTouch = only
+        } else if active.count > 1 {
+            oneTouch = nil
+        }
         input.touchesChanged(count: active.count, centroid: centroid(active),
                              time: touches.first?.timestamp ?? 0, geometry: geometry)
     }
@@ -298,6 +335,7 @@ final class FramebufferUIView: UIView, UIKeyInput {
     override func resignFirstResponder() -> Bool {
         guard super.resignFirstResponder() else { return false }
         releaseHeldInput()
+        onCaptureChange?(false)
         if showsSoftwareKeyboard {
             showsSoftwareKeyboard = false
         }
@@ -382,6 +420,12 @@ extension FramebufferUIView: SessionSurface {
     /// First frame: the view takes the hardware keyboard (the software one stays down until asked for).
     func startCapture() {
         if !isFirstResponder { _ = becomeFirstResponder() }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        onCaptureChange?(true)
+        return true
     }
 
     /// The session stopped with the screen kept (a banner): everything held is released.
