@@ -157,6 +157,12 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
   prompt), shown while Shared Clipboard is on; the Clipboard menu has the Shared Clipboard toggle and "Copy
   Remote Clipboard" (`DeviceClipboardWriting`: `UIPasteboard.general`, a stderr line in a demo mode). Sharing
   rules are the Mac's (machine default, off on a public address unless chosen).
+- As built (T10.5b keys and postures, 2026-12-08): a Keys menu (`ScreenKeyChord`: F1–F12, navigation keys;
+  Ctrl-Alt-Del on a PC, Force Quit / Previous App / Spotlight on a Mac; `TouchInputController.chord`). On the
+  Duo, the screen session follows the terminal's postures with one `FramebufferUIView`: tabletop = the remote
+  screen above the hinge, below it a panel (Disconnect, Display, Keys, Paste, Clipboard, Keyboard) or the
+  keyboard with `inlineAccessoryBar` drawn on the keys (`usesInlineAccessory`); tent = the screen alone, the
+  software keyboard down, no bars.
 
 ### Terminal on iOS
 

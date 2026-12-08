@@ -71,7 +71,10 @@ final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
     }
 
     var localize: (String) -> String = { $0 } {
-        didSet { accessoryBar.localize = localize }
+        didSet {
+            accessoryBar.localize = localize
+            inlineAccessoryBar.localize = localize
+        }
     }
 
     private var displayLink: CADisplayLink?
@@ -83,6 +86,17 @@ final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
     private var pinchStart: CGFloat = 1
     private let cursorMarker = UIImageView()
     private lazy var accessoryBar = ScreenAccessoryBar { [weak self] key in self?.input.accessory(key) }
+    /// The same key row, for the layout to place in the Duo's tabletop posture (`usesInlineAccessory`).
+    private(set) lazy var inlineAccessoryBar = ScreenAccessoryBar { [weak self] key in self?.input.accessory(key) }
+
+    /// Tabletop posture (iPhone Duo half open): iOS would lift the keyboard's accessory into the fold, so the
+    /// keyboard gets none and the layout draws `inlineAccessoryBar` on the keys instead.
+    var usesInlineAccessory = false {
+        didSet {
+            guard usesInlineAccessory != oldValue else { return }
+            if isFirstResponder { reloadInputViews() }
+        }
+    }
     /// Keeps the software keyboard down while the view is first responder.
     private let noKeyboard = UIView(frame: .zero)
 
@@ -109,7 +123,10 @@ final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
         addSubview(cursorMarker)
         input.onPan = { [weak self] delta in self?.pan(by: delta) }
         input.onCursorChange = { [weak self] _ in self?.cursorMoved() }
-        input.onStickyChange = { [weak self] sticky in self?.accessoryBar.sticky = sticky }
+        input.onStickyChange = { [weak self] sticky in
+            self?.accessoryBar.sticky = sticky
+            self?.inlineAccessoryBar.sticky = sticky
+        }
         registerForTraitChanges([UITraitDisplayScale.self]) { (view: FramebufferUIView, _) in view.updateDrawableSize() }
     }
 
@@ -328,7 +345,7 @@ final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
 
     override var canBecomeFirstResponder: Bool { true }
     override var inputView: UIView? { showsSoftwareKeyboard ? nil : noKeyboard }
-    override var inputAccessoryView: UIView? { showsSoftwareKeyboard ? accessoryBar : nil }
+    override var inputAccessoryView: UIView? { showsSoftwareKeyboard && !usesInlineAccessory ? accessoryBar : nil }
     /// No three-finger undo/redo: three fingers pan the remote screen.
     override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
 

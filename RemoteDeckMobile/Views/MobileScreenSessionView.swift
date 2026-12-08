@@ -12,6 +12,7 @@ struct MobileScreenSessionView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(SessionManager.self) private var manager
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
     let session: SessionModel
     let machineID: UUID
     let onClose: () -> Void
@@ -22,9 +23,74 @@ struct MobileScreenSessionView: View {
     @State private var zoomed = false
     @State private var editorRequest: EditorRequest?
     private let deviceClipboard = AppPanels.deviceClipboard()
+    @State private var hinge: HingeReading?
+    @State private var screenSize: CGSize = .zero
+    @State private var settled = SettledPosture()
+
+    /// The posture the hinge reads now; `settled` applies it (entering the tent waits half a second).
+    private var proposedPosture: FoldPosture {
+        FoldPosture.posture(hinge: hinge, regularWidth: sizeClass == .regular, screen: screenSize,
+                            wasTent: settled.posture == .tent)
+    }
+
+    /// iPhone Duo half open (Design › Foldable layout): the remote screen above the hinge; below it the
+    /// session's controls, or the keyboard with the key row drawn on the keys.
+    private var isTabletop: Bool { settled.posture == .tabletop }
+    /// iPhone Duo folded into an A on its outer display: the remote screen alone, to watch.
+    private var isTent: Bool { settled.posture == .tent }
 
     var body: some View {
         NavigationStack {
+            GeometryReader { proxy in
+                let geometry = TabletopGeometry(height: proxy.size.height, topInset: proxy.safeAreaInsets.top,
+                                                bottomInset: proxy.safeAreaInsets.bottom)
+                // One framebuffer view in every posture: re-hosting it would drop the keyboard.
+                VStack(spacing: 0) {
+                    sessionContent
+                        .frame(height: isTabletop ? geometry.sessionHeight : proxy.size.height)
+                    if isTabletop && !geometry.keyboardUp { tabletopPanel }
+                    if isTabletop { Spacer(minLength: 0) }
+                }
+                .overlay(alignment: .topLeading) {
+                    if isTabletop, geometry.keyboardUp, keyboardShown, let bar = view?.inlineAccessoryBar {
+                        InlineAccessoryBar(view: bar)
+                            .frame(width: proxy.size.width, height: ScreenAccessoryBar.height)
+                            .offset(y: geometry.barTop(barHeight: ScreenAccessoryBar.height))
+                    }
+                }
+            }
+            .background(.black)
+            .background {
+                HingeObserver(onChange: { hinge = $0 }, onScreen: { screenSize = $0 })
+            }
+            .navigationTitle(session.target.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(isTabletop || isTent ? .hidden : .automatic, for: .navigationBar)
+            .statusBarHidden(isTent)
+            .toolbar { toolbar }
+        }
+        .onChange(of: proposedPosture, initial: true) { _, posture in settled.propose(posture) }
+        .onChange(of: settled.posture, initial: true) { _, posture in enterPosture(posture) }
+        // The Mac's "key window": the clipboard bridge follows it. Here, this screen on show and the
+        // app in the foreground.
+        .onAppear { session.windowKeyChanged(scenePhase == .active) }
+        .onChange(of: scenePhase) { _, phase in session.windowKeyChanged(phase == .active) }
+        .onDisappear { session.windowKeyChanged(false) }
+        .sheet(item: $editorRequest) { request in
+            NavigationStack {
+                MachineEditorView(model: request.model) { _ in session.connect() }
+            }
+        }
+        // T5.3 H1: before any RFB byte of a first connection across the Internet.
+        .sheet(isPresented: Binding(get: { session.publicAddressConsent != nil }, set: { _ in })) {
+            publicAddressSheet
+                .presentationDetents([.medium])
+                .interactiveDismissDisabled()
+        }
+    }
+
+    /// The remote screen, its overlays and its banner.
+    private var sessionContent: some View {
             ZStack {
                 FramebufferUIViewRepresentable(
                     renderer: session.display?.renderer,
@@ -51,26 +117,34 @@ struct MobileScreenSessionView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let failure = session.failure { banner(failure) }
             }
-            .navigationTitle(session.target.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { toolbar }
-        }
-        // The Mac's "key window": the clipboard bridge (T10.5b) follows it. Here, this screen on show and the
-        // app in the foreground.
-        .onAppear { session.windowKeyChanged(scenePhase == .active) }
-        .onChange(of: scenePhase) { _, phase in session.windowKeyChanged(phase == .active) }
-        .onDisappear { session.windowKeyChanged(false) }
-        .sheet(item: $editorRequest) { request in
-            NavigationStack {
-                MachineEditorView(model: request.model) { _ in session.connect() }
+    }
+
+    /// Tabletop with the keyboard down: the session's name and what the hidden navigation bar offered.
+    private var tabletopPanel: some View {
+        VStack(spacing: 12) {
+            Text(session.target.name).font(.headline).lineLimit(1)
+            HStack(spacing: 12) {
+                Button(settings.t("session_disconnect"), systemImage: "xmark", action: onClose)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.bordered)
+                displayMenu.buttonStyle(.bordered)
+                keysMenu.buttonStyle(.bordered)
+                if session.clipboardSharing { pasteButton.buttonStyle(.bordered) }
+                clipboardMenu.buttonStyle(.bordered)
+                keyboardButton.buttonStyle(.borderedProminent)
             }
+            .labelStyle(.iconOnly)
         }
-        // T5.3 H1: before any RFB byte of a first connection across the Internet.
-        .sheet(isPresented: Binding(get: { session.publicAddressConsent != nil }, set: { _ in })) {
-            publicAddressSheet
-                .presentationDetents([.medium])
-                .interactiveDismissDisabled()
-        }
+        .padding(.top, TabletopGeometry.foldClearance * 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.bar)
+    }
+
+    /// Tabletop: the key row moves onto the keys. Tent: the software keyboard goes down (the hardware one
+    /// still types).
+    private func enterPosture(_ posture: FoldPosture) {
+        view?.usesInlineAccessory = posture == .tabletop
+        if posture == .tent { view?.showsSoftwareKeyboard = false }
     }
 
     // MARK: Toolbar
@@ -86,6 +160,15 @@ struct MobileScreenSessionView: View {
                     Label(settings.t("screen_reset_zoom"), systemImage: "minus.magnifyingglass")
                 }
             }
+            displayMenu
+            keysMenu
+            if session.clipboardSharing { pasteButton }
+            clipboardMenu
+            keyboardButton
+        }
+    }
+
+    private var displayMenu: some View {
             Menu {
                 Picker(settings.t("screen_touch_mode"), selection: modeBinding) {
                     Label(settings.t("screen_mode_trackpad"), systemImage: "rectangle.and.hand.point.up.left")
@@ -101,17 +184,16 @@ struct MobileScreenSessionView: View {
                 Label(settings.t("screen_display_menu"), systemImage: mode == .trackpad
                       ? "rectangle.and.hand.point.up.left" : "hand.point.up.left")
             }
-            keysMenu
-            if session.clipboardSharing { pasteButton }
-            clipboardMenu
-            Button {
-                view?.showsSoftwareKeyboard.toggle()
-            } label: {
-                Label(settings.t(keyboardShown ? "screen_hide_keyboard" : "terminal_show_keyboard"),
-                      systemImage: keyboardShown ? "keyboard.chevron.compact.down" : "keyboard")
-            }
-            .disabled(session.phase != .connected)
+    }
+
+    private var keyboardButton: some View {
+        Button {
+            view?.showsSoftwareKeyboard.toggle()
+        } label: {
+            Label(settings.t(keyboardShown ? "screen_hide_keyboard" : "terminal_show_keyboard"),
+                  systemImage: keyboardShown ? "keyboard.chevron.compact.down" : "keyboard")
         }
+        .disabled(session.phase != .connected || isTent)
     }
 
     /// Function keys, navigation keys and the chords iOS keeps for itself, sent to the remote.
@@ -227,6 +309,7 @@ struct MobileScreenSessionView: View {
         created.input.mode = mode
         created.onZoomChange = { zoom in zoomed = zoom > 1 }
         created.onSoftwareKeyboardChange = { shown in keyboardShown = shown }
+        created.usesInlineAccessory = isTabletop
         created.onCaptureChange = { [weak session] capturing in
             session?.inputStateChanged(capturing: capturing, systemShortcutsAvailable: false)
         }
