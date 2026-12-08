@@ -241,9 +241,13 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
   `.flat` (unfolded), `.tabletop` (partially open, angle in a range, landscape hinge) and `.unknown`.
 - `HingeObserver`: a thin `UIHingeInteraction` adapter (`@available(iOS 27.1, *)`), publishing the
   posture to SwiftUI; on other devices posture comes from the size class only.
-- Layout: compact width → `NavigationStack` (library → session full screen); regular width →
-  `NavigationSplitView` (library sidebar + session); tabletop → session above the hinge, input surface
-  (accessory keys + trackpad pad for a screen session, keys for a terminal) below.
+- Layout: the library is a `NavigationSplitView` (a stack on a compact width, sidebar + detail on a regular
+  width); a session opens full screen (`fullScreenCover`) at every width; tabletop → session above the hinge,
+  input surface (accessory keys for a screen session, keys for a terminal) below.
+  **Changed 2026-12-08 (T10.7, my call):** the session is not put in the split view's detail column when the
+  Duo is unfolded. The remote screen or terminal needs the whole display, the cover stays presented across a
+  fold or unfold (the same view is re-laid out, nothing reconnects), and tabletop and tent already hide every
+  bar from a full-screen session. Several sessions side by side are the iPad's (T10.8: one session per scene).
 - Sessions live in `SessionManager`, never in a view: a fold/unfold only re-lays out the same
   `FramebufferUIView` / `TerminalUIView` (the terminal resizes its grid: one `resize` to the shell).
 
