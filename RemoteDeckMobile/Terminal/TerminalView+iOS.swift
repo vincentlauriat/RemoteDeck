@@ -85,6 +85,7 @@ final class TerminalView: UIView, UIKeyInput, @MainActor UIEditMenuInteractionDe
         }
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
         pan.maximumNumberOfTouches = 1
+        pan.allowedScrollTypesMask = .all   // a trackpad's two fingers or a mouse wheel scroll too
         addGestureRecognizer(pan)
         // A finger that moves before the press is long scrolls instead (the pan wins).
         addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(longPressed(_:))))

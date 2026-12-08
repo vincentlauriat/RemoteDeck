@@ -217,6 +217,9 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
+        # iPad trackpad and mouse (T10.5b): clicks arrive as `.indirectPointer` touches and scrolling as scroll
+        # events (`allowedScrollTypesMask`), not as emulated finger touches.
+        UIApplicationSupportsIndirectInputEvents: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
         NSBonjourServices:

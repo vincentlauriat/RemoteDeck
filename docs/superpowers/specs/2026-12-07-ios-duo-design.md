@@ -163,6 +163,16 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
   screen above the hinge, below it a panel (Disconnect, Display, Keys, Paste, Clipboard, Keyboard) or the
   keyboard with `inlineAccessoryBar` drawn on the keys (`usesInlineAccessory`); tent = the screen alone, the
   software keyboard down, no bars.
+- As built (T10.5b iPad pointer, 2026-12-08): `UIApplicationSupportsIndirectInputEvents`; over the screen the
+  system pointer is hidden (`UIPointerInteraction` → `.hidden()`) and the remote arrow follows it, absolute,
+  in either touch mode (`UIHoverGestureRecognizer` → `TouchInputController.pointerMoved`); clicks are
+  `.indirectPointer` touches (secondary button = right click, never counted as fingers), scrolling is a
+  scroll-only `UIPanGestureRecognizer` (`allowedScrollTypesMask`, no touch types) under the pointer; the
+  terminal's pan also takes scroll events. **Deviation: no pointer lock.** `prefersPointerLocked` is read
+  from the scene's root view controller (or its `childViewControllerForPointerLock`), which in a SwiftUI
+  `App` is the hosting controller and cannot be overridden; a lock would also need relative motion from
+  GameController's `GCMouse`. The absolute pointer covers a remote desktop's use; a lock would come with a
+  UIKit scene delegate, if ever needed.
 
 ### Terminal on iOS
 
