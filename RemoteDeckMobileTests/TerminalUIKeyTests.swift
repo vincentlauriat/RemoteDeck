@@ -215,7 +215,12 @@ struct AccessoryKeysTests {
         var reads = 0
         view.readPasteboard = { reads += 1; return "echo hi" }
         #expect(reads == 0)
+        // The accessory paste key is a `UIPasteControl` (`paste(itemProviders:)`): never a read here.
         view.accessoryTapped(.paste)
+        #expect(reads == 0)
+        #expect(take().isEmpty)
+        // ⌘V and the edit menu's Paste (system actions, no prompt) read once.
+        view.paste(nil)
         #expect(reads == 1)
         #expect(take() == Array("echo hi".utf8))
     }

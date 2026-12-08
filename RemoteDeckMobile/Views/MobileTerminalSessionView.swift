@@ -4,7 +4,8 @@ import RemoteDeckCore
 
 /// Terminal tab on iOS (Design › Terminal on iOS): an SSH machine's shell, full screen. The overlay, the
 /// banners, the Host Key and Passphrase sheets and the dimmed last output are those of the Mac's
-/// `TerminalSessionView`. Closing (Disconnect, Close, a cancelled passphrase) dismisses this screen,
+/// `TerminalSessionView`. The Files menu opens the Mac's File Transfer Sheet (document pickers on iOS), and
+/// a forward's page opens in the in-app browser. Closing (Disconnect, Close, a cancelled passphrase) dismisses this screen,
 /// whose `onClose` runs `SessionManager.close`.
 struct MobileTerminalSessionView: View {
     @Environment(AppSettings.self) private var settings
@@ -55,6 +56,7 @@ struct MobileTerminalSessionView: View {
                     Button(settings.t("session_disconnect"), role: .close) { onClose() }
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
+                    filesMenu
                     if !terminal.target.portForwards.isEmpty { forwardsMenu }
                     Button {
                         _ = surface?.view.becomeFirstResponder()
@@ -80,6 +82,15 @@ struct MobileTerminalSessionView: View {
             }
         }
         .background {
+            Color.clear.sheet(isPresented: Binding(get: { terminal.fileTransfer != nil }, set: { _ in })) {
+                if let transfer = terminal.fileTransfer {
+                    FileTransferSheet(model: transfer, machineName: terminal.target.name,
+                                      onEnd: { terminal.endFileTransfer() })
+                        .presentationDetents([.medium, .large])
+                }
+            }
+        }
+        .background {
             Color.clear.sheet(isPresented: Binding(get: { terminal.needsPassphrase }, set: { _ in })) {
                 PassphraseSheet(machineName: terminal.target.name, rejected: terminal.passphraseRejected,
                                 onConnect: { passphrase, remember in
@@ -94,13 +105,34 @@ struct MobileTerminalSessionView: View {
         }
     }
 
-    /// The saved forwards and their state (Open in Browser arrives with the in-app browser, T10.4b).
+    /// Upload File… / Download File… (⌘U / ⇧⌘D on a hardware keyboard): only while the shell is up.
+    private var filesMenu: some View {
+        Menu {
+            Button(settings.t("menu_upload_file"), systemImage: "square.and.arrow.up") {
+                Task { await terminal.chooseFilesToUpload() }
+            }
+            .keyboardShortcut("u")
+            Button(settings.t("menu_download_file"), systemImage: "square.and.arrow.down") {
+                terminal.beginDownload()
+            }
+            .keyboardShortcut("d", modifiers: [.command, .shift])
+        } label: {
+            Label(settings.t("terminal_files_menu"), systemImage: "folder")
+        }
+        .disabled(!terminal.canTransferFiles)
+    }
+
+    /// The saved forwards and their state; Open in Browser shows the page in the in-app browser.
     private var forwardsMenu: some View {
         Menu {
             ForEach(terminal.target.portForwards) { forward in
                 let state = terminal.forwardStates[forward.id] ?? .stopped
                 Section(forward.displayTitle) {
                     Label(state.message(settings.t), systemImage: forwardSymbol(state))
+                    Button(settings.t("forward_open_in_browser"), systemImage: "safari") {
+                        terminal.openInBrowser(forward.id)
+                    }
+                    .disabled(!state.isActive)
                     if state.isFailed {
                         Button(settings.t("session_retry")) { terminal.retryForward(forward.id) }
                     }
@@ -129,6 +161,10 @@ struct MobileTerminalSessionView: View {
         engine.onFontSizeStep = { [settings] step in settings.stepTerminalFontSize(step) }
         if let view = engine.view as? TerminalView { view.localize = { [settings] in settings.t($0) } }
         terminal.separatorText = { [settings] in settings.t("terminal_reconnected_separator") }
+        // Once per session: the panels keep the upload copies to remove.
+        if terminal.fileTransferPanels is NoFileTransferPanels {
+            terminal.fileTransferPanels = AppPanels.fileTransferPanels()
+        }
         if terminal.surface !== engine { terminal.attach(engine) }
         surface = engine
         focusIfConnected(terminal.phase)

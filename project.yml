@@ -167,7 +167,6 @@ targets:
           - "Views/SessionHistoryView.swift"
           - "Views/MenuBarContentView.swift"
           - "Views/HelpWindowView.swift"
-          - "Views/FileTransferSheet.swift"
           - "Updates/**"
           - "**/*+macOS.swift"
           - "Session/FramebufferView.swift"

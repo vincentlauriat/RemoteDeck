@@ -16,6 +16,17 @@ protocol FileTransferPanels {
     /// Closes a save panel still showing (the sheet was cancelled or the tab closed): its
     /// `chooseDownloadDestination` answers nil.
     func cancelPanels()
+    /// A download reached `destination` (the URL `chooseDownloadDestination` gave). The Mac has
+    /// nothing to do; iOS saved into a staging file and now offers it to the export picker.
+    func downloadFinished(at destination: URL)
+    /// The sheet's transfer ended (finished, failed or cancelled), once. iOS removes the copies its
+    /// upload picker made; the Mac has nothing to do.
+    func transferEnded()
+}
+
+extension FileTransferPanels {
+    func downloadFinished(at destination: URL) {}
+    func transferEnded() {}
 }
 
 /// The default of models built without the app's panels: never a panel.
@@ -400,6 +411,7 @@ final class FileTransferModel {
         }
         step = .finished
         release(after: [])
+        panels.downloadFinished(at: destination)
     }
 
     /// Puts the downloaded `temporary` file at `destination`: replaced atomically when the sandbox
@@ -464,6 +476,7 @@ final class FileTransferModel {
     private func release(after tasks: [Task<Void, Never>?]) {
         work = nil
         guard closing == nil else { return }
+        panels.transferEnded()
         closing = Task {
             for task in tasks { await task?.value }
             await self.transfer?.close()
