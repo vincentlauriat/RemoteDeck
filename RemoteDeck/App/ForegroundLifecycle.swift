@@ -75,8 +75,10 @@ final class ForegroundLifecycle {
         let granted = GrantedTask()
         let id = backgroundTasks.begin { [weak self] in self?.endBackgroundTask(granted.id) }
         granted.id = id
-        backgroundTask = id
-        if let previous { backgroundTasks.end(previous) }
+        if id != nil {
+            backgroundTask = id
+            if let previous { backgroundTasks.end(previous) }
+        }   // refused: an older task still running keeps covering its teardown
         center.post(name: PlatformLifecycle.willSleep, object: nil)
         let finished = suspensionsFinished
         Task { [weak self] in
