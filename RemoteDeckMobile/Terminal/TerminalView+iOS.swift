@@ -30,11 +30,25 @@ final class TerminalView: UIView, UIKeyInput, @MainActor UIEditMenuInteractionDe
     private lazy var editMenu = UIEditMenuInteraction(delegate: self)
     /// Localizes the accessory row's VoiceOver labels (set by the SwiftUI view).
     var localize: (String) -> String = { $0 } {
-        didSet { accessoryBar.localize = localize }
+        didSet {
+            accessoryBar.localize = localize
+            inlineAccessoryBar.localize = localize
+        }
     }
     /// The accessory row's Ctrl is armed: the next typed character goes out as its ⌃ chord.
     private(set) var controlArmed = false {
-        didSet { accessoryBar.controlArmed = controlArmed }
+        didSet {
+            accessoryBar.controlArmed = controlArmed
+            inlineAccessoryBar.controlArmed = controlArmed
+        }
+    }
+    /// Tabletop posture (iPhone Duo half open): iOS would lift the keyboard's accessory into the fold, so the
+    /// keyboard gets none and the layout draws `inlineAccessoryBar` on the keys instead.
+    var usesInlineAccessory = false {
+        didSet {
+            guard usesInlineAccessory != oldValue else { return }
+            if isFirstResponder { reloadInputViews() }
+        }
     }
 
     var focusOverride: Bool?
@@ -46,11 +60,17 @@ final class TerminalView: UIView, UIKeyInput, @MainActor UIEditMenuInteractionDe
     private var repeatTimer: Timer?
     static let repeatDelay: TimeInterval = 0.4
     static let repeatInterval: TimeInterval = 0.05
-    private lazy var accessoryBar: TerminalAccessoryBar = {
+    private lazy var accessoryBar = makeAccessoryBar()
+    /// The same key row, for the layout to place (`usesInlineAccessory`).
+    private(set) lazy var inlineAccessoryBar = makeAccessoryBar()
+
+    private func makeAccessoryBar() -> TerminalAccessoryBar {
         let bar = TerminalAccessoryBar { [weak self] key in self?.accessoryTapped(key) }
         bar.pasteTarget = self
+        bar.localize = localize
+        bar.controlArmed = controlArmed
         return bar
-    }()
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -155,7 +175,7 @@ final class TerminalView: UIView, UIKeyInput, @MainActor UIEditMenuInteractionDe
         keysDown = [:]
     }
 
-    override var inputAccessoryView: UIView? { accessoryBar }
+    override var inputAccessoryView: UIView? { usesInlineAccessory ? nil : accessoryBar }
 
     @objc private func tapped() {
         if hasSelectedText {
@@ -460,6 +480,7 @@ final class TerminalView: UIView, UIKeyInput, @MainActor UIEditMenuInteractionDe
 /// The row of keys above the software keyboard.
 @MainActor
 final class TerminalAccessoryBar: UIInputView {
+    static let height: CGFloat = 44
     private let onTap: (TerminalAccessoryKey) -> Void
     private var buttons: [TerminalAccessoryKey: UIButton] = [:]
     private var pasteControl: UIPasteControl?
