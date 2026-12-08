@@ -2,7 +2,8 @@ import SwiftUI
 
 /// The iOS / iPadOS app (Step 10). It builds the same launch wiring as the Mac (`AppComposition`:
 /// stores, Keychain, services, sync) and shows the Library as a stack on a narrow screen (iPhone, Duo
-/// folded) and a split view on a wide one (Duo unfolded, iPad). Sessions arrive in T10.4 / T10.5.
+/// folded) and a split view on a wide one (Duo unfolded, iPad). Leaving the foreground closes the
+/// sessions cleanly and coming back reconnects them (`ForegroundLifecycle`, T10.6).
 @main
 struct RemoteDeckMobileApp: App {
     @State private var settings: AppSettings
@@ -12,6 +13,8 @@ struct RemoteDeckMobileApp: App {
     @State private var notificationRouter: StatusNotificationRouter
     @State private var notificationPermission: NotificationPermissionModel
     @State private var sync: LibrarySync
+    @State private var lifecycle: ForegroundLifecycle
+    @Environment(\.scenePhase) private var scenePhase
     private let app: AppComposition
 
     init() {
@@ -26,6 +29,13 @@ struct RemoteDeckMobileApp: App {
         _notificationRouter = State(initialValue: app.notificationRouter)
         _notificationPermission = State(initialValue: app.notificationPermission)
         _sync = State(initialValue: app.sync)
+        let settings = app.settings
+        let startsReachability = app.startsReachabilityInForeground
+        _lifecycle = State(initialValue: ForegroundLifecycle(
+            center: PlatformLifecycle.systemCenter, backgroundTasks: ApplicationBackgroundTasks(),
+            suspensionsFinished: { [sessions = app.sessions] in await sessions.suspensionsFinished() },
+            startReachability: { [reachability = app.reachability] in reachability.start() },
+            reachabilityAllowed: { startsReachability && settings.onboardingCompleted }))
     }
 
     var body: some Scene {
@@ -38,6 +48,16 @@ struct RemoteDeckMobileApp: App {
                 .environment(notificationPermission)
                 .environment(sync)
                 .preferredColorScheme(settings.appearance.colorScheme)
+                .onChange(of: settings.onboardingCompleted) { _, done in
+                    if done { lifecycle.reachabilityMayStart() }
+                }
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            switch phase {
+            case .active: lifecycle.phaseChanged(.active)
+            case .background: lifecycle.phaseChanged(.background)
+            default: lifecycle.phaseChanged(.inactive)
+            }
         }
         .modelContainer(app.container)
     }

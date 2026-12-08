@@ -142,6 +142,13 @@ final class SessionManager {
         terminals.values.forEach { $0.suspendForSleep() }
     }
 
+    /// Returns once every sleep teardown started so far is over (input released, record ended, socket
+    /// closed): the iOS background task waits for it (`ForegroundLifecycle`).
+    func suspensionsFinished() async {
+        let pending = sessions.values.compactMap(\.suspension) + terminals.values.compactMap(\.suspension)
+        for suspension in pending { await suspension.value }
+    }
+
     /// `wakeGrace` after wake, even if the path flaps back meanwhile, the sessions still open (a window
     /// closed during sleep is no longer in `sessions`) reconnect once each.
     func systemDidWake() {
