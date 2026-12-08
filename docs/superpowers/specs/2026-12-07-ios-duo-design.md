@@ -209,7 +209,9 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
   Built (T10.6): `ForegroundLifecycle` (shared, platform-free) relays the app-level `scenePhase` as
   `PlatformLifecycle.willSleep` / `didWake`; `.inactive` changes nothing; the `UIApplication` background
   task (`ApplicationBackgroundTasks`) ends once `SessionManager.suspensionsFinished()` returns. The iOS
-  wake grace is 1 s (5 s on the Mac); a missing path still makes the sessions wait for it.
+  wake grace is 1 s (5 s on the Mac); a missing path still makes the sessions wait for it. The dots' wake grace is 2 s on iOS (15 s on the Mac). A launch straight into the background
+  (a push) suspends nothing. Known limit: a session whose window was closed just before the background
+  is not in `suspensionsFinished()`; its own close teardown is not covered by the background task.
 - Local Network privacy: on iOS **every** connection to a LAN address (not only Bonjour) needs the
   permission; a first Connect may wait on the prompt. Denied → the "blocked" state with a Settings link.
   `NSLocalNetworkUsageDescription` and `NSBonjourServices` in the iOS Info.plist.

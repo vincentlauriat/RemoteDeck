@@ -242,6 +242,10 @@ final class AppComposition {
         var probe: any ReachabilityProbe = TCPReachabilityProbe()
         var path: any NetworkPathMonitoring = NWNetworkPathMonitor()
         var configuration = ReachabilityMonitor.Configuration()
+        #if !os(macOS)
+        // Back to the foreground the network is usually there already (T10.6): the dots probe again soon.
+        configuration.wakeGrace = .seconds(2)
+        #endif
         #if DEBUG
         if LibraryDemo.isEnabled {
             monitorsReachability = LibraryDemo.watchesMachines

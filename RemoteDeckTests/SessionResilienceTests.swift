@@ -823,6 +823,7 @@ extension SessionManagerResilienceTests {
         surfaces.all.append(surface)
         let tasks = FakeBackgroundTasks()
         let relay = lifecycle(manager, tasks: tasks)
+        relay.phaseChanged(.active)
 
         relay.phaseChanged(.background)
         #expect(session.phase == .waiting(.asleep))
@@ -848,6 +849,7 @@ extension SessionManagerResilienceTests {
         let manager = manager()
         let session = try await connected(manager)
         let relay = lifecycle(manager, tasks: FakeBackgroundTasks())
+        relay.phaseChanged(.active)
 
         relay.phaseChanged(.inactive)
         #expect(session.phase == .connected)
@@ -877,6 +879,7 @@ extension SessionManagerResilienceTests {
         let session = try #require(manager.session(for: machine.id))
         #expect(await waitUntil { session.failure == .connect(.authFailed(reason: "bad")) })
         let relay = lifecycle(manager, tasks: FakeBackgroundTasks())
+        relay.phaseChanged(.active)
 
         relay.phaseChanged(.background)
         relay.phaseChanged(.active)
@@ -933,6 +936,7 @@ extension SessionManagerResilienceTests {
         surfaces.all.append(surface)
         let tasks = FakeBackgroundTasks()
         let relay = lifecycle(manager, tasks: tasks)
+        relay.phaseChanged(.active)
 
         relay.phaseChanged(.background)
         tasks.expiries.first?()
@@ -947,6 +951,70 @@ extension SessionManagerResilienceTests {
         #expect(relay.backgroundTask == nil)
         #expect(session.phase == .waiting(.asleep))
         manager.close(machine.id)
+        manager.stop()
+    }
+
+    /// Background, foreground, background again before the first teardown ends: the second task
+    /// begins before the first ends, each is ended once, the second only after its own teardown.
+    @Test func overlappingBackgroundsEndEachTaskOnce() async throws {
+        let manager = manager { n, log in FakeSessionConnection(log: log, sendDelay: n == 0 ? .milliseconds(300) : .zero) }
+        let session = try await connected(manager)
+        let surface = FakeSurface(log: log)
+        surface.session = session
+        session.surface = surface
+        surfaces.all.append(surface)
+        let tasks = FakeBackgroundTasks()
+        let relay = lifecycle(manager, tasks: tasks)
+        relay.phaseChanged(.active)
+
+        relay.phaseChanged(.background)
+        relay.phaseChanged(.active)
+        relay.phaseChanged(.background)
+        #expect(tasks.begun == [1, 2])
+        #expect(tasks.ended == [1])
+        #expect(relay.backgroundTask == 2)
+        #expect(await waitUntil { tasks.ended == [1, 2] })
+        #expect(log.all.last == "close")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(tasks.ended == [1, 2])
+        manager.close(machine.id)
+        manager.stop()
+    }
+
+    /// A refused task, then a granted one: the first cycle's teardown never ends the second's task.
+    @Test func aRefusedTaskNeverEndsALaterOne() async throws {
+        let manager = manager { n, log in FakeSessionConnection(log: log, sendDelay: n == 0 ? .milliseconds(300) : .zero) }
+        let session = try await connected(manager)
+        let surface = FakeSurface(log: log)
+        surface.session = session
+        session.surface = surface
+        surfaces.all.append(surface)
+        let tasks = FakeBackgroundTasks()
+        let relay = lifecycle(manager, tasks: tasks)
+        relay.phaseChanged(.active)
+
+        tasks.refuses = true
+        relay.phaseChanged(.background)
+        relay.phaseChanged(.active)
+        tasks.refuses = false
+        relay.phaseChanged(.background)
+        #expect(tasks.begun == [1])
+        #expect(await waitUntil { log.all.last == "close" })
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(tasks.ended == [1])   // once, after the teardown
+        #expect(relay.backgroundTask == nil)
+        manager.close(machine.id)
+        manager.stop()
+    }
+
+    /// A launch straight into the background (a push) suspends nothing and asks for no task.
+    @Test func aLaunchInTheBackgroundDoesNothing() {
+        let manager = manager()
+        let tasks = FakeBackgroundTasks()
+        let relay = lifecycle(manager, tasks: tasks)
+        relay.phaseChanged(.background)
+        #expect(tasks.begun.isEmpty)
+        #expect(!relay.isSuspended)
         manager.stop()
     }
 }

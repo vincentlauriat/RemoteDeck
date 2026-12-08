@@ -36,6 +36,7 @@ final class ForegroundLifecycle {
     private let startReachability: @MainActor () -> Void
     private let reachabilityAllowed: @MainActor () -> Bool
     private var isActive = false
+    private var hasBeenActive = false
 
     init(center: NotificationCenter, backgroundTasks: any BackgroundTaskRunning,
          suspensionsFinished: @escaping @MainActor () async -> Void,
@@ -65,12 +66,17 @@ final class ForegroundLifecycle {
 
     private func enterBackground() {
         isActive = false
-        guard !isSuspended else { return }
+        // A launch straight into the background (a push) has nothing to suspend.
+        guard hasBeenActive, !isSuspended else { return }
         isSuspended = true
-        // A previous grace still running belongs to an older teardown: this one covers it too.
-        if let previous = backgroundTask { backgroundTasks.end(previous) }
-        let id = backgroundTasks.begin { [weak self] in self?.endBackgroundTask(nil) }
+        // Begin the new grace before ending an older one still running (its teardown is covered by
+        // this one): the app is never in the background without a task.
+        let previous = backgroundTask
+        let granted = GrantedTask()
+        let id = backgroundTasks.begin { [weak self] in self?.endBackgroundTask(granted.id) }
+        granted.id = id
         backgroundTask = id
+        if let previous { backgroundTasks.end(previous) }
         center.post(name: PlatformLifecycle.willSleep, object: nil)
         let finished = suspensionsFinished
         Task { [weak self] in
@@ -81,6 +87,7 @@ final class ForegroundLifecycle {
 
     private func becomeActive() {
         isActive = true
+        hasBeenActive = true
         if isSuspended {
             isSuspended = false
             center.post(name: PlatformLifecycle.didWake, object: nil)
@@ -94,10 +101,13 @@ final class ForegroundLifecycle {
         startReachability()
     }
 
-    /// `id` nil: the system's expiry, which ends whatever runs.
+    /// Ends `id` if it is the task running; nil (a refused task) or an older task ends nothing.
     private func endBackgroundTask(_ id: Int?) {
-        guard let running = backgroundTask, id == nil || id == running else { return }
+        guard let id, backgroundTask == id else { return }
         backgroundTask = nil
-        backgroundTasks.end(running)
+        backgroundTasks.end(id)
     }
+
+    /// The id `begin` returns, read by its expiry handler (built before the id exists).
+    @MainActor private final class GrantedTask { var id: Int? }
 }
