@@ -206,18 +206,24 @@ struct MobileLibraryView: View {
             Button { showsSettings = true } label: {
                 Label(settings.t("settings_title"), systemImage: "gearshape")
             }
-            .keyboardShortcut(",")
+            .keyboardShortcut(libraryShortcut(","))
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { openDiscovery() } label: {
                 Label(settings.t("discover"), systemImage: "antenna.radiowaves.left.and.right")
             }
-            .keyboardShortcut("d")
+            .keyboardShortcut(libraryShortcut("d"))
             Button { openEditor(for: nil) } label: {
                 Label(settings.t("add_machine"), systemImage: "plus")
             }
-            .keyboardShortcut("n")
+            .keyboardShortcut(libraryShortcut("n"))
         }
+    }
+
+    /// The library's shortcuts only while no session covers it (iPhone, Duo): with a hardware keyboard,
+    /// ⌘N or ⌘D typed into a session belongs to the remote machine.
+    private func libraryShortcut(_ key: KeyEquivalent) -> KeyboardShortcut? {
+        openTerminal == nil && openScreen == nil ? KeyboardShortcut(key) : nil
     }
 
     // MARK: Actions

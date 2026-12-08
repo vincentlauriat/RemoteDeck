@@ -39,24 +39,23 @@ struct RemoteDeckMobileApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: MobileSessionWindow.libraryID) {
             shared(MobileLibraryView(model: library, app: app))
                 .onChange(of: settings.onboardingCompleted) { _, done in
                     if done { lifecycle.reachabilityMayStart() }
                 }
         }
-        // iPad (T10.8): one session per window, opened by the library's Connect with the machine's id.
-        WindowGroup(id: MobileSessionWindow.id, for: UUID.self) { $machineID in
-            if let machineID {
-                shared(MobileSessionWindow(machineID: machineID))
-            }
-        }
+        // On the library scene, the one every device has: `scenePhase` is the app's aggregate phase.
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active: lifecycle.phaseChanged(.active)
             case .background: lifecycle.phaseChanged(.background)
             default: lifecycle.phaseChanged(.inactive)
             }
+        }
+        // iPad (T10.8): one session per window, opened by the library's Connect with the machine's id.
+        WindowGroup(id: MobileSessionWindow.id, for: UUID.self) { $machineID in
+            shared(MobileSessionWindow(machineID: machineID))
         }
     }
 

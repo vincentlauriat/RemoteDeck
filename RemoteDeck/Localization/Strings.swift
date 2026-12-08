@@ -633,6 +633,9 @@ enum Strings {
             "resolution_probe_failed": "Résolution : %@",
             // iOS (T10.3)
             "mobile_done": "OK",
+            "mobile_session_ended": "Session terminée",
+            "mobile_session_ended_detail": "Cette fenêtre n'a plus de session en cours. Reconnecte la machine depuis la bibliothèque.",
+            "mobile_open_library": "Ouvrir la bibliothèque",
             "screen_touch_mode": "Mode tactile",
             "screen_mode_trackpad": "Trackpad",
             "screen_mode_direct": "Toucher direct",
@@ -1288,6 +1291,9 @@ enum Strings {
             "resolution_probe_failed": "Resolution: %@",
             // iOS (T10.3)
             "mobile_done": "Done",
+            "mobile_session_ended": "Session ended",
+            "mobile_session_ended_detail": "This window has no running session. Connect the machine again from the library.",
+            "mobile_open_library": "Open Library",
             "screen_touch_mode": "Touch Mode",
             "screen_mode_trackpad": "Trackpad",
             "screen_mode_direct": "Direct Touch",
