@@ -37,6 +37,7 @@ struct EmptySessionWindowView: View {
 /// Disconnect all close this `NSWindow`, whose `willClose` (`SessionWindowAccessor`) runs
 /// `SessionManager.close`, which tears this session down in order; the other tabs are untouched.
 struct SessionWindowView: View {
+    @Environment(\.openURL) private var openURL
     @Environment(AppSettings.self) private var settings
     @Environment(SessionManager.self) private var manager
     @Environment(\.dismissWindow) private var dismissWindow
@@ -266,6 +267,9 @@ struct SessionWindowView: View {
                 Button(settings.t("session_retry")) { session.connect() }
             case .reconnect:
                 Button(settings.t("session_reconnect")) { session.connect() }
+            case .openLocalNetworkSettings:
+                Button(settings.t("session_open_privacy_settings")) { openURL(LocalNetworkSettings.url) }
+                Button(settings.t("session_retry")) { session.connect() }
             }
         }
         .padding(.trailing, 12)

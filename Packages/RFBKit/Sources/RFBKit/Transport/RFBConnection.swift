@@ -92,6 +92,7 @@ public actor RFBConnection {
         connection.viabilityUpdateHandler = { viable in watchdog.viabilityChanged(viable) }
 
         let deadline = Deadline()
+        let waitedForLocalNetwork = LocalNetworkFlag()
         networkQueue.asyncAfter(deadline: .now() + timeout.timeInterval) {
             if deadline.expire() { connection.cancel() }
         }
@@ -103,7 +104,8 @@ public actor RFBConnection {
         let classify = self.classify
         let outcome: Result<(HandshakeResult, RemoteAddress), any Error> = await withTaskCancellationHandler {
             do {
-                try await connection.startAndWaitUntilReady(queue: networkQueue)
+                try await connection.startAndWaitUntilReady(queue: networkQueue,
+                                                             onLocalNetworkDenied: { waitedForLocalNetwork.set() })
                 let address = classify(connection.currentPath?.remoteEndpoint, host)
                 guard admit(address) else { throw RFBError.publicAddressNotAdmitted(address: address.text) }
                 while true {
@@ -145,7 +147,8 @@ public actor RFBConnection {
             throw cancelled ? .cancelled : .timeout
         case .failure(let error):
             release(connection)
-            throw Self.failure(error, handshake: handshake, expired: expired, cancelled: cancelled)
+            throw Self.failure(error, handshake: handshake, expired: expired, cancelled: cancelled,
+                               waitedForLocalNetwork: waitedForLocalNetwork.isSet)
         }
     }
 
@@ -345,9 +348,11 @@ public actor RFBConnection {
     /// The error reported for a failed `open`, by priority: cancellation, deadline, then the error
     /// itself. A transport error (e.g. ECONNRESET) right after the credentials were sent goes through
     /// the same EOF heuristic as a clean close (`RFBHandshake.errorForClosedConnection`).
-    static func failure(_ error: any Error, handshake: RFBHandshake, expired: Bool, cancelled: Bool) -> RFBError {
+    /// A deadline that passed while the connection waited for Local Network permission is that refusal.
+    static func failure(_ error: any Error, handshake: RFBHandshake, expired: Bool, cancelled: Bool,
+                        waitedForLocalNetwork: Bool = false) -> RFBError {
         if cancelled { return .cancelled }
-        if expired { return .timeout }
+        if expired { return waitedForLocalNetwork ? .localNetworkDenied : .timeout }
         let error = (error as? RFBError) ?? .network(String(describing: error))
         if case .network = error, case .authFailed = handshake.errorForClosedConnection() {
             return handshake.errorForClosedConnection()
@@ -403,6 +408,13 @@ public struct RFBSessionEvents: AsyncSequence, Sendable {
             return event
         }
     }
+}
+
+/// Set once the connection waited for Local Network permission (`startAndWaitUntilReady`).
+private final class LocalNetworkFlag: Sendable {
+    private let value = OSAllocatedUnfairLock(initialState: false)
+    func set() { value.withLock { $0 = true } }
+    var isSet: Bool { value.withLock { $0 } }
 }
 
 /// One-shot race between the handshake completing and the timeout firing.

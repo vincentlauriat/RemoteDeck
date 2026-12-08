@@ -176,6 +176,8 @@ enum SessionFailure: Equatable, Sendable {
         case retry
         /// Connects again after a drop.
         case reconnect
+        /// Local Network privacy (T10.6b): opens the system's privacy settings, then Retry.
+        case openLocalNetworkSettings
     }
 
     /// `nil` for `.cancelled`: the user stopped it, there is nothing to show.
@@ -199,7 +201,14 @@ enum SessionFailure: Equatable, Sendable {
 
     var action: Action {
         if isAuthentication { return .editCredentials }
+        if self == .connect(.localNetworkDenied) { return .openLocalNetworkSettings }
         return self == .connectionLost ? .reconnect : .retry
+    }
+
+    /// An automatic attempt ending on this keeps it, rather than "Connection lost": credentials, and
+    /// a Local Network refusal (nothing changes until the user allows it; T10.6b).
+    var survivesAutomaticAttempt: Bool {
+        isAuthentication || self == .connect(.localNetworkDenied)
     }
 
     /// SessionRecord.outcome. Credential problems are `authFailed`; every other failure to open
@@ -841,7 +850,7 @@ final class SessionModel {
         if reconnects {
             phase = .waiting(isNetworkAvailable() ? .retryDelay : .network)
         } else {
-            phase = .failed(isAutomaticAttempt && !failure.isAuthentication ? .connectionLost : failure)
+            phase = .failed(isAutomaticAttempt && !failure.survivesAutomaticAttempt ? .connectionLost : failure)
         }
         finishRecord(outcome: failure.outcome, bytes: nil)
         let record = self.record   // a Retry during the teardown starts a new record

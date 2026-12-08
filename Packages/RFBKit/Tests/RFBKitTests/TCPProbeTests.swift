@@ -110,6 +110,26 @@ struct TCPProbeTests {
         #expect(TCPProbe.classify(.posix(.ECONNREFUSED), path: nil) == .unreachable)
         #expect(TCPProbe.classify(.dns(DNSServiceErrorType(kDNSServiceErr_NoSuchRecord)), path: nil) == .unreachable)
     }
+
+    /// T10.6b: the rule `RFBConnection` shares with the probe.
+    @Test func localNetworkPrivacyRule() {
+        #expect(LocalNetworkPrivacy.isDenied(reason: .localNetworkDenied, error: nil))
+        #expect(LocalNetworkPrivacy.isDenied(reason: .localNetworkDenied, error: .posix(.ECONNREFUSED)))
+        #expect(LocalNetworkPrivacy.isDenied(reason: nil, error: .dns(DNSServiceErrorType(kDNSServiceErr_PolicyDenied))))
+        #expect(!LocalNetworkPrivacy.isDenied(reason: .notAvailable, error: .posix(.ECONNREFUSED)))
+        #expect(!LocalNetworkPrivacy.isDenied(reason: nil, error: .posix(.EHOSTUNREACH)))
+        #expect(!LocalNetworkPrivacy.isDenied(reason: nil, error: nil))
+    }
+
+    /// A deadline passed while waiting for the permission is the refusal, not a timeout.
+    @Test func deadlineWhileWaitingForLocalNetworkIsTheRefusal() {
+        let handshake = RFBHandshake(credentials: RFBCredentials(password: "x"))
+        #expect(RFBConnection.failure(RFBError.connectionClosed, handshake: handshake, expired: true, cancelled: false,
+                                      waitedForLocalNetwork: true) == .localNetworkDenied)
+        #expect(RFBConnection.failure(RFBError.connectionClosed, handshake: handshake, expired: true, cancelled: false) == .timeout)
+        #expect(RFBConnection.failure(RFBError.connectionClosed, handshake: handshake, expired: true, cancelled: true,
+                                      waitedForLocalNetwork: true) == .cancelled)
+    }
 }
 
 /// Review M1: a cancel landing before the state handler is installed must still end the attempt.

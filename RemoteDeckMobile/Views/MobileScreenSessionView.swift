@@ -9,6 +9,7 @@ import RFBKit
 /// key row, and sets the scaling; a pinch zooms. Closing (Disconnect, Cancel) dismisses this screen, whose
 /// `onClose` runs `SessionManager.close`.
 struct MobileScreenSessionView: View {
+    @Environment(\.openURL) private var openURL
     @Environment(AppSettings.self) private var settings
     @Environment(SessionManager.self) private var manager
     @Environment(\.scenePhase) private var scenePhase
@@ -366,6 +367,9 @@ struct MobileScreenSessionView: View {
                         Button(settings.t("session_retry")) { session.connect() }
                     case .reconnect:
                         Button(settings.t("session_reconnect")) { session.connect() }
+                    case .openLocalNetworkSettings:
+                        Button(settings.t("session_open_privacy_settings")) { openURL(LocalNetworkSettings.url) }
+                        Button(settings.t("session_retry")) { session.connect() }
                     }
                 }
                 .buttonStyle(.bordered)

@@ -8,6 +8,7 @@ import RemoteDeckCore
 /// a forward's page opens in the in-app browser. Closing (Disconnect, Close, a cancelled passphrase) dismisses this screen,
 /// whose `onClose` runs `SessionManager.close`.
 struct MobileTerminalSessionView: View {
+    @Environment(\.openURL) private var openURL
     @Environment(AppSettings.self) private var settings
     @Environment(SessionManager.self) private var manager
     @Environment(\.colorScheme) private var colorScheme
@@ -294,6 +295,9 @@ struct MobileTerminalSessionView: View {
                         Button(settings.t("session_reconnect")) { terminal.connect() }
                     case .close:
                         Button(settings.t("terminal_close")) { onClose() }
+                    case .openLocalNetworkSettings:
+                        Button(settings.t("session_open_privacy_settings")) { openURL(LocalNetworkSettings.url) }
+                        Button(settings.t("session_retry")) { terminal.connect() }
                     }
                 }
                 .buttonStyle(.bordered)

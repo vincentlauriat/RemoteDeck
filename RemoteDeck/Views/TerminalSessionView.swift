@@ -8,6 +8,7 @@ import RemoteDeckCore
 /// those of the screen session. Closing the tab (close button, ⌘W, Cancel, Disconnect) closes this
 /// `NSWindow`, whose `willClose` runs `SessionManager.close`.
 struct TerminalSessionView: View {
+    @Environment(\.openURL) private var openURL
     @Environment(AppSettings.self) private var settings
     @Environment(SessionManager.self) private var manager
     @Environment(\.dismissWindow) private var dismissWindow
@@ -322,6 +323,9 @@ struct TerminalSessionView: View {
                 Button(settings.t("session_reconnect")) { terminal.connect() }
             case .close:
                 Button(settings.t("terminal_close")) { dismissWindow() }
+            case .openLocalNetworkSettings:
+                Button(settings.t("session_open_privacy_settings")) { openURL(LocalNetworkSettings.url) }
+                Button(settings.t("session_retry")) { terminal.connect() }
             }
         }
         .padding(.trailing, 12)

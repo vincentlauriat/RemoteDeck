@@ -149,6 +149,7 @@ Terminal errors (banner, 32 pt at the top, last output stays visible and dimmed;
 | Cause | Banner | Button | SessionRecord.outcome |
 |---|---|---|---|
 | Network error, refused, no answer within 10 s | "Unreachable — check VPN or network" / "…no answer within 10 s" | Retry | `unreachable` |
+| Local Network privacy refused the connection (iOS; macOS 15; T10.6b: an unreachable or timed-out open whose 1 s probe of the same address says so) | "RemoteDeck can’t reach the local network. Turn on Local Network in RemoteDeck’s settings (Mac: System Settings › Privacy & Security › Local Network), then try again." | Open Settings, Retry | `unreachable` |
 | Wrong password or key refused, key file missing or unreadable, unsupported key, password not in the Keychain | "Authentication failed" / the specific reason | Edit credentials | `authFailed` |
 | The user declines an unknown host key | Banner "Host key not trusted" with Retry (the tab stays open) | — | `hostKeyRejected` |
 | Changed host key | Changed-key banner (above) | — | `hostKeyRejected` |
@@ -184,6 +185,7 @@ The banner sits at the top of the Session Window (32 pt, red bar, one button); t
 | Password unreadable from the Keychain (nothing is sent) | "The password could not be read from the Keychain (status)" | Edit credentials | `authFailed` |
 | Network error, refused, not an RFB server, unsupported security type, protocol error | Test copy ("Unreachable — check VPN or network"…) | Retry | `unreachable` |
 | No answer within 10 s (connect + handshake) | "Unreachable — no answer within 10 s" | Retry | `unreachable` |
+| Local Network privacy refused the connection (iOS; macOS 15; T10.6b). A wait for the permission prompt lasts until the 10 s deadline, so an "Allow" lets the first Connect go on | "RemoteDeck can’t reach the local network…" (as for a terminal) | Open Settings, Retry; an automatic attempt keeps this banner | `unreachable` |
 | The session ends after authentication without the user asking (server gone, network, malformed data) | Before the first frame: "Connection lost" at once. After it: no banner, one automatic reconnect first (see Interruptions below) | Reconnect | `dropped` |
 | The automatic reconnect fails (unreachable, timeout, refused, lost before its first frame) | "Connection lost" | Reconnect | that attempt's own outcome (`unreachable`, `dropped`) |
 | The automatic reconnect fails on credentials | The authentication banner of that failure (nothing is retried, the Machine Editor never opens by itself) | Edit credentials | `authFailed` |

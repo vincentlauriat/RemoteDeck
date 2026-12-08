@@ -42,4 +42,8 @@ public enum RFBError: Error, Equatable, Sendable {
     case connectionClosed
     /// A transport error from Network.framework (description of the `NWError`).
     case network(String)
+    /// Local Network privacy refused the connection (TN3179): the app is not allowed to reach the local
+    /// network (iOS, macOS 15). Nothing was sent. Also reported when the deadline passed while the
+    /// connection waited for that permission.
+    case localNetworkDenied
 }

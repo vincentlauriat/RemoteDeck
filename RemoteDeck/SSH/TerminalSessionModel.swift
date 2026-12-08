@@ -26,6 +26,9 @@ enum TerminalFailure: Equatable, Sendable {
     /// The connection ended after the shell was up without the user asking, and the automatic
     /// attempt (if any) did not bring it back.
     case connectionLost
+    /// The connection failed and a probe of the same address says Local Network privacy refused it
+    /// (T10.6b; SSHKit's sockets cannot tell).
+    case localNetworkDenied
 
     enum Action: Equatable, Sendable {
         /// Opens the Machine Editor; saving retries.
@@ -36,6 +39,8 @@ enum TerminalFailure: Equatable, Sendable {
         case reconnect
         /// Only Close: nothing in the banner continues (changed host key).
         case close
+        /// Opens the system's privacy settings, then Retry (T10.6b).
+        case openLocalNetworkSettings
     }
 
     var isAuthentication: Bool {
@@ -54,6 +59,7 @@ enum TerminalFailure: Equatable, Sendable {
     /// Every other failure of an automatic attempt shows "Connection lost".
     var survivesAutomaticAttempt: Bool {
         if case .hostKeyChanged = self { return true }
+        if self == .localNetworkDenied { return true }
         return isAuthentication
     }
 
@@ -62,6 +68,7 @@ enum TerminalFailure: Equatable, Sendable {
         case .sshFolderAccessNeeded: .grantSSHFolder
         case .hostKeyChanged: .close
         case .connectionLost: .reconnect
+        case .localNetworkDenied: .openLocalNetworkSettings
         default: isAuthentication ? .editCredentials : .retry
         }
     }
@@ -73,7 +80,7 @@ enum TerminalFailure: Equatable, Sendable {
         case .connect(.hostKeyRejected), .hostKeyChanged: .hostKeyRejected
         case .connect(.authFailed), .credentials, .sshFolderAccessNeeded: .authFailed
         case .connectionLost: .dropped
-        case .connect: .unreachable
+        case .connect, .localNetworkDenied: .unreachable
         }
     }
 
@@ -114,6 +121,8 @@ enum TerminalFailure: Equatable, Sendable {
             return lines.joined(separator: "\n")
         case .connectionLost:
             return t("session_connection_lost")
+        case .localNetworkDenied:
+            return t(LocalNetworkSettings.messageKey)
         }
     }
 }
@@ -343,7 +352,9 @@ final class TerminalSessionModel {
          secrets: any SSHSecretStore, clock: SessionClock = .live, resilience: SessionResilience = SessionResilience(),
          reconnectClock: any ReachabilityClock = ContinuousReachabilityClock(),
          urlOpener: any URLOpening = AppPanels.systemURLOpener(),
+         checkLocalNetwork: @escaping @Sendable (String, Int) async -> Bool = { _, _ in false },
          makeConnection: @escaping @MainActor (SessionTarget) -> any SSHSessionConnection) {
+        self.checkLocalNetwork = checkLocalNetwork
         target = SessionTarget(machine)
         self.context = context
         self.resolver = resolver
@@ -525,7 +536,13 @@ final class TerminalSessionModel {
             openingEnded(generation: generation)
             guard generation == self.generation else { return nil }   // a stale open leaves newer prompts alone
             dismissPrompts()   // `open` ended under a prompt: the connection died
-            await stop(failing: openFailure(error, generation: generation), generation: generation)
+            var failure = openFailure(error, generation: generation)
+            if failure == .connect(.unreachable) || failure == .connect(.timedOut) {
+                let (host, port) = (target.host, target.port)
+                if await checkLocalNetwork(host, port) { failure = .localNetworkDenied }
+                guard generation == self.generation else { return nil }
+            }
+            await stop(failing: failure, generation: generation)
             return nil
         }
         return (connection, shell, openedSize)
@@ -626,6 +643,10 @@ final class TerminalSessionModel {
         case .password: break
         }
     }
+
+    /// After an unreachable or timed-out open: does Local Network privacy refuse this address? (A probe
+    /// in the app, `TCPProbe`; false in the tests, which never open a socket.)
+    @ObservationIgnored private let checkLocalNetwork: @Sendable (String, Int) async -> Bool
 
     private func openFailure(_ error: any Error, generation: Int) -> TerminalFailure {
         let error = (error as? SSHError) ?? .connectionClosed

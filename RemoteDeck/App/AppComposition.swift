@@ -1,4 +1,5 @@
 import Foundation
+import RFBKit
 import SwiftData
 import UserNotifications
 import ClaudeKit
@@ -226,7 +227,12 @@ final class AppComposition {
                 case .appleOnDevice, .applePrivateCloud: makeAppleTerminalEngine()
                 }
             }, pasteboard: pasteboard)
-        }, resolution: resolution)
+        }, resolution: resolution, checkLocalNetwork: { [inMemory] host, port in
+            // T10.6b: one 1 s probe after a failed SSH open (never under the tests or in a demo mode,
+            // whose connections are fakes and never fail for the network).
+            guard !inMemory, let port = UInt16(exactly: port) else { return false }
+            return await TCPProbe.probe(host: host, port: port, connectTimeout: 1) == .localNetworkDenied
+        })
         self.sessions = sessions
         // Restores a previous run left due (it quit too fast or crashed): never under the hosted tests
         // or in a demo mode.

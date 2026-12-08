@@ -64,7 +64,12 @@ extension NWConnection {
     /// Cancelling the calling task ends the wait at once with `RFBError.cancelled` (and cancels the
     /// connection), without counting on a state update: a cancel that lands before `start` makes
     /// Network.framework deliver none, and the wait would never end (review M1).
-    func startAndWaitUntilReady(queue: DispatchQueue) async throws {
+    ///
+    /// Except a wait for Local Network privacy (T10.6b): while the system may still be asking the user,
+    /// the connection keeps waiting (an "Allow" lets it proceed), `onLocalNetworkDenied` is told and the
+    /// caller's deadline ends the wait. A `.failed` for that reason is `RFBError.localNetworkDenied`.
+    func startAndWaitUntilReady(queue: DispatchQueue,
+                                onLocalNetworkDenied: (@Sendable () -> Void)? = nil) async throws {
         let pending = PendingResult<Void>()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
@@ -73,8 +78,16 @@ extension NWConnection {
                     switch state {
                     case .ready:
                         pending.resume(with: .success(()))
-                    case .waiting(let error), .failed(let error):
-                        pending.resume(with: .failure(.network(error.debugDescription)))
+                    case .waiting(let error):
+                        if LocalNetworkPrivacy.isDenied(reason: self?.currentPath?.unsatisfiedReason, error: error) {
+                            onLocalNetworkDenied?()
+                        } else {
+                            pending.resume(with: .failure(.network(error.debugDescription)))
+                            self?.cancel()
+                        }
+                    case .failed(let error):
+                        let denied = LocalNetworkPrivacy.isDenied(reason: self?.currentPath?.unsatisfiedReason, error: error)
+                        pending.resume(with: .failure(denied ? .localNetworkDenied : .network(error.debugDescription)))
                         self?.cancel()
                     case .cancelled:
                         pending.resume(with: .failure(.connectionClosed))

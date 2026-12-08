@@ -28,6 +28,9 @@ final class TerminalHarness {
     let surface = FakeTerminalSurface()
     let urlOpener = FakeURLOpener()
     private(set) var fakes: [FakeSSHSessionConnection] = []
+    /// What the Local Network probe answers after a failed open (T10.6b); never a socket.
+    var localNetworkDenied = false
+    private(set) var localNetworkChecks = 0
     /// The fake of attempt n (0-based); by default one that presents `serverKey` and connects.
     var makeFake: (Int, SessionLog) -> FakeSSHSessionConnection = { _, log in
         FakeSSHSessionConnection(log: log, hostKey: serverKey)
@@ -54,7 +57,11 @@ final class TerminalHarness {
             machine: machine, context: context,
             resolver: SSHCredentialResolver(passwords: passwords, secrets: secrets, folder: folder),
             trust: trust, secrets: secrets, clock: clock.clock, reconnectClock: reconnectClock,
-            urlOpener: urlOpener
+            urlOpener: urlOpener,
+            checkLocalNetwork: { [weak self, denied = localNetworkDenied] _, _ in
+                await MainActor.run { self?.localNetworkChecks += 1 }
+                return denied
+            }
         ) { [unowned self] _ in
             let fake = makeFake(fakes.count, log)
             fakes.append(fake)
