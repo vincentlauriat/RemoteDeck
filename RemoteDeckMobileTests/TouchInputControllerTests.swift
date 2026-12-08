@@ -264,6 +264,41 @@ struct TouchInputControllerTests {
         #expect(marker == CGPoint(x: 799, y: 399))
     }
 
+    @Test func ctrlAltDelOnAPCGoesDownAndUpInOrder() {
+        let (input, box) = controller()
+        input.profile = .x11
+        input.chord(.controlAltDelete)
+        #expect(box.messages == [.keyEvent(down: true, key: Keysym.controlL), .keyEvent(down: true, key: Keysym.altL),
+                                 .keyEvent(down: true, key: Keysym.delete), .keyEvent(down: false, key: Keysym.delete),
+                                 .keyEvent(down: false, key: Keysym.controlL), .keyEvent(down: false, key: Keysym.altL)])
+        #expect(input.translator.heldKeysyms.isEmpty)
+    }
+
+    @Test func aChordKeepsAHeldModifierAndSpendsAStickyOne() {
+        let (input, box) = controller()
+        let command = ModifierProfile.appleRemoteDesktop.command(right: false)
+        input.hardwareKeyDown(usage: 0xE1, characters: "", charactersIgnoringModifiers: "")   // left shift held
+        input.accessory(.control)
+        box.messages = []
+        input.chord(.f5)
+        #expect(box.messages.contains(.keyEvent(down: true, key: Keysym.f(5))))
+        #expect(box.messages.last == .keyEvent(down: false, key: Keysym.controlL))
+        #expect(!box.messages.contains(.keyEvent(down: false, key: Keysym.shiftL)))   // still held
+        #expect(input.stickyModifiers.isEmpty)
+        box.messages = []
+        input.chord(.forceQuit)
+        #expect(box.messages.contains(.keyEvent(down: true, key: command)))
+        #expect(box.messages.contains(.keyEvent(down: false, key: command)))
+        input.releaseAll()
+        #expect(input.translator.heldKeysyms.isEmpty)
+    }
+
+    @Test func theKeysMenuOffersEachKindItsOwnChords() {
+        #expect(ScreenKeyChord.systemChords(for: .x11) == [.controlAltDelete])
+        #expect(ScreenKeyChord.systemChords(for: .appleRemoteDesktop) == [.forceQuit, .appSwitcher, .spotlight])
+        #expect(ScreenKeyChord.functionKeys.map(\.literalTitle) == (1...12).map { "F\($0)" })
+    }
+
     @Test func softwareKeyboardReturnBackspaceAndRowKeys() {
         let (input, box) = controller()
         input.typeText("\n")
