@@ -33,6 +33,53 @@ struct FoldPostureTests {
                                     regularWidth: true, screen: inner) == .normal)
     }
 
+    /// Tent: the outer display (compact) in landscape, folded into an A. Probe sample on the Duo (2026-12-08):
+    /// `closed` at 51.9°, screen 678×466.
+    @Test func foldedIntoAnAOnTheOuterDisplayIsTent() {
+        let outer = CGSize(width: 678, height: 466)
+        let tent = HingeReading(status: .closed, angle: 51.9 * .pi / 180)
+        #expect(FoldPosture.posture(hinge: tent, regularWidth: false, screen: outer) == .tent)
+        // Folded flat, portrait, the inner display, or a hinge without an angle: not a tent.
+        #expect(FoldPosture.posture(hinge: HingeReading(status: .closed, angle: 0),
+                                    regularWidth: false, screen: outer) == .normal)
+        #expect(FoldPosture.posture(hinge: tent, regularWidth: false,
+                                    screen: CGSize(width: 466, height: 678)) == .normal)
+        #expect(FoldPosture.posture(hinge: tent, regularWidth: true, screen: outer) == .normal)
+        #expect(FoldPosture.posture(hinge: HingeReading(status: .closed), regularWidth: false, screen: outer) == .normal)
+        // Unfolding reads partiallyOpen at the same angles: never a tent.
+        #expect(FoldPosture.posture(hinge: HingeReading(status: .partiallyOpen, angle: 0.9),
+                                    regularWidth: false, screen: outer) == .normal)
+    }
+
+    /// Once in the tent, a reading at the edge (115°) keeps it; it would not enter it.
+    @Test func tentHoldsOverAWiderRange() {
+        let outer = CGSize(width: 678, height: 466)
+        let edge = HingeReading(status: .closed, angle: 115 * .pi / 180)
+        #expect(FoldPosture.posture(hinge: edge, regularWidth: false, screen: outer) == .normal)
+        #expect(FoldPosture.posture(hinge: edge, regularWidth: false, screen: outer, wasTent: true) == .tent)
+    }
+
+    /// Entering the tent waits for the reading to hold; every other change applies at once.
+    @Test func enteringTheTentWaitsLeavingDoesNot() async throws {
+        let settled = SettledPosture(tentSettle: .milliseconds(100))
+        settled.propose(.normal)
+        settled.propose(.tent)
+        #expect(settled.posture == .normal)
+        // A brief pass (unfolding) is cancelled by the next reading.
+        settled.propose(.normal)
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(settled.posture == .normal)
+        settled.propose(.tent)
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(settled.posture == .tent)
+        settled.propose(.tabletop)
+        #expect(settled.posture == .tabletop)
+        // The first proposal applies at once, tent included.
+        let opened = SettledPosture(tentSettle: .seconds(10))
+        opened.propose(.tent)
+        #expect(opened.posture == .tent)
+    }
+
     /// The bug Vincent saw: the key row in the fold. Its bottom edge must be on the keys (555 pt).
     @Test func keyRowSitsOnTheKeysNotInTheFold() {
         let top: CGFloat = 59
