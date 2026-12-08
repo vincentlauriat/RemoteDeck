@@ -45,6 +45,13 @@ struct MobileTerminalSessionView: View {
                     if isTabletop && !geometry.keyboardUp { tabletopPanel }
                     if isTabletop { Spacer(minLength: 0) }
                 }
+                #if DEBUG
+                .overlay {
+                    PostureProbeOverlay(window: proxy.size, insets: proxy.safeAreaInsets, hinge: hinge,
+                                        screen: screenSize, posture: isTabletop ? .tabletop : .normal,
+                                        geometry: geometry, terminalView: surface?.view as? TerminalView)
+                }
+                #endif
                 .overlay(alignment: .topLeading) {
                     if isTabletop, geometry.keyboardUp, let bar = (surface?.view as? TerminalView)?.inlineAccessoryBar {
                         InlineAccessoryBar(view: bar)
