@@ -17,21 +17,29 @@ struct MobileSessionWindow: View {
     let machineID: UUID?
     /// The session this window showed: a closing window never ends a newer session of the same machine
     /// (Disconnect, then Connect again while the old window is still going).
+    /// Written once: a window never takes over a later session of the same machine.
     @State private var shown: ObjectIdentifier?
+    /// Set when the window is going away (Disconnect, its session ended): it draws nothing more.
+    @State private var closing = false
 
     var body: some View {
         content
-            .onChange(of: liveInstance, initial: true) { old, live in
-                if let live { shown = live }
-                // Its session ended elsewhere (Disconnect, the machine deleted): the window goes too.
-                else if old != nil { dismissWindow() }
+            .onChange(of: liveInstance, initial: true) { _, live in
+                if shown == nil, let live { shown = live; return }
+                // Its session ended elsewhere (the machine deleted) or was replaced: the window goes.
+                if let shown, live != shown, !closing {
+                    closing = true
+                    dismissWindow()
+                }
             }
             .onDisappear { closeShownSession() }
     }
 
     @ViewBuilder
     private var content: some View {
-        if let machineID, let terminal = sessions.terminals[machineID] {
+        if closing || (shown != nil && liveInstance != shown) {
+            Color.black.ignoresSafeArea()
+        } else if let machineID, let terminal = sessions.terminals[machineID] {
             MobileTerminalSessionView(terminal: terminal, machineID: machineID) { disconnect() }
         } else if let machineID, let session = sessions.sessions[machineID] {
             MobileScreenSessionView(session: session, machineID: machineID) { disconnect() }
@@ -69,6 +77,7 @@ struct MobileSessionWindow: View {
 
     /// Disconnect: the session ends, then its window goes.
     private func disconnect() {
+        closing = true
         if let machineID { sessions.close(machineID) }
         dismissWindow()
     }
