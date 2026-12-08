@@ -299,6 +299,45 @@ struct TouchInputControllerTests {
         #expect(ScreenKeyChord.functionKeys.map(\.literalTitle) == (1...12).map { "F\($0)" })
     }
 
+    // MARK: iPad pointer
+
+    @Test func thePointerMovesTheRemotePointerWhereItIsInEitherMode() {
+        for mode in [TouchInputController.Mode.trackpad, .direct] {
+            let (input, box) = controller(mode)
+            input.pointerMoved(to: CGPoint(x: 100, y: 50), geometry: geometry)
+            input.pointerMoved(to: CGPoint(x: 600, y: -10), geometry: geometry)   // outside: clamped
+            #expect(box.messages == [pointer(0, 200, 100), pointer(0, 999, 0)])
+        }
+    }
+
+    @Test func aPointerClickAndDragAndARightClick() {
+        let (input, box) = controller()
+        input.accessory(.command)
+        input.pointerButton(.left, down: true, at: CGPoint(x: 100, y: 50), geometry: geometry)
+        input.pointerMoved(to: CGPoint(x: 150, y: 50), geometry: geometry)
+        input.pointerButton(.left, down: false, at: CGPoint(x: 150, y: 50), geometry: geometry)
+        #expect(!input.buttonHeld)
+        #expect(input.stickyModifiers.isEmpty)
+        #expect(box.messages.contains(pointer(1, 300, 100)))
+        #expect(box.messages.contains(pointer(0, 300, 100)))
+        box.messages = []
+        input.pointerButton(.right, down: true, at: CGPoint(x: 10, y: 10), geometry: geometry)
+        input.pointerButton(.right, down: false, at: CGPoint(x: 10, y: 10), geometry: geometry)
+        #expect(box.messages.first == pointer(0, 20, 20))
+        #expect(!input.buttonHeld)
+    }
+
+    @Test func pointerScrollGoesUnderThePointerAndReleaseAllLetsGoOfAHeldButton() {
+        let (input, box) = controller()
+        input.pointerScrolled(by: CGVector(dx: 0, dy: 60), at: CGPoint(x: 100, y: 50), began: true, geometry: geometry)
+        // Under the pointer, then one wheel step toward the top (as two fingers dragged down 60 points).
+        #expect(box.messages == [pointer(0, 200, 100), pointer(8, 200, 100), pointer(0, 200, 100)])
+        input.pointerButton(.left, down: true, at: CGPoint(x: 100, y: 50), geometry: geometry)
+        #expect(input.buttonHeld)
+        input.releaseAll()
+        #expect(!input.buttonHeld)
+    }
+
     @Test func softwareKeyboardReturnBackspaceAndRowKeys() {
         let (input, box) = controller()
         input.typeText("\n")

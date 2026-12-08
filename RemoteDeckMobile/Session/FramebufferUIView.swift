@@ -15,7 +15,7 @@ import RFBKit
 ///
 /// The server sends the pointer's shape apart from the picture (RFBKit asks for the cursor
 /// pseudo-encoding), so the view draws its own arrow where the remote pointer is.
-final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
+final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate, UIPointerInteractionDelegate {
     let input = TouchInputController()
 
     override class var layerClass: AnyClass { CAMetalLayer.self }
@@ -114,6 +114,14 @@ final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
         isMultipleTouchEnabled = true
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
         pinch.delegate = self   // two fingers only: never takes over a three-finger pan
+        // iPad trackpad or mouse: the system pointer is hidden over the screen (the remote arrow is drawn
+        // instead) and drives the remote pointer where it is.
+        addInteraction(UIPointerInteraction(delegate: self))
+        addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:))))
+        let scroll = UIPanGestureRecognizer(target: self, action: #selector(scrolled(_:)))
+        scroll.allowedScrollTypesMask = .all
+        scroll.allowedTouchTypes = []   // scroll events only: fingers stay with the touch handling
+        addGestureRecognizer(scroll)
         addGestureRecognizer(pinch)   // cancels the touches it takes: no stray click or scroll
         let arrow = UIImage(systemName: "cursorarrow", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20))
         cursorMarker.image = arrow?.withTintColor(.white, renderingMode: .alwaysOriginal)
@@ -232,7 +240,28 @@ final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
 
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         guard recognizer is UIPinchGestureRecognizer else { return super.gestureRecognizerShouldBegin(recognizer) }
-        return recognizer.numberOfTouches == 2
+        return recognizer.numberOfTouches <= 2   // a trackpad pinch reports no touch
+    }
+
+    func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
+        .hidden()
+    }
+
+    @objc private func hovered(_ recognizer: UIHoverGestureRecognizer) {
+        guard recognizer.state == .began || recognizer.state == .changed else { return }
+        input.pointerMoved(to: recognizer.location(in: self), geometry: geometry)
+    }
+
+    @objc private func scrolled(_ recognizer: UIPanGestureRecognizer) {
+        switch recognizer.state {
+        case .began, .changed:
+            let delta = recognizer.translation(in: self)
+            recognizer.setTranslation(.zero, in: self)
+            input.pointerScrolled(by: CGVector(dx: delta.x, dy: delta.y), at: recognizer.location(in: self),
+                                  began: recognizer.state == .began, geometry: geometry)
+        default:
+            break
+        }
     }
 
     @objc private func pinched(_ recognizer: UIPinchGestureRecognizer) {
@@ -288,17 +317,30 @@ final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
     /// Fingers whose gesture `reportChanged` already ended; their own `touchesEnded` is ignored.
     private var endedEarly: Set<ObjectIdentifier> = []
 
+    /// Pointer clicks in progress (iPad trackpad or mouse), with the button each one pressed.
+    private var pointerPresses: [ObjectIdentifier: PointerButton] = [:]
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         // A touch takes the hardware keyboard back (after a sheet, or a keyboard dismissed).
         if !isFirstResponder { _ = becomeFirstResponder() }
-        reportChanged(touches, event: event)
+        let fingers = pointerTouches(touches, event: event) { touch in
+            let button: PointerButton = event?.buttonMask.contains(.secondary) == true ? .right : .left
+            pointerPresses[ObjectIdentifier(touch)] = button
+            input.pointerButton(button, down: true, at: touch.location(in: self), geometry: geometry)
+        }
+        if !fingers.isEmpty { reportChanged(fingers, event: event) }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        reportChanged(touches, event: event)
+        let fingers = pointerTouches(touches, event: event) { touch in
+            input.pointerMoved(to: touch.location(in: self), geometry: geometry)
+        }
+        if !fingers.isEmpty { reportChanged(fingers, event: event) }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let touches = pointerTouches(touches, event: event) { touch in releasePointer(touch) }
+        guard !touches.isEmpty else { return }
         // A finger whose gesture was already ended when another landed in the same event.
         let lifted = touches.filter { endedEarly.remove(ObjectIdentifier($0)) == nil }
         if let oneTouch, lifted.contains(oneTouch) { self.oneTouch = nil }
@@ -309,6 +351,8 @@ final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let fingers = pointerTouches(touches, event: event) { touch in releasePointer(touch) }
+        guard !fingers.isEmpty else { return }
         oneTouch = nil
         endedEarly.removeAll()
         input.touchesCancelled()
@@ -332,9 +376,25 @@ final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
                              time: touches.first?.timestamp ?? 0, geometry: geometry)
     }
 
-    /// This view's fingers still on the glass.
+    /// This view's fingers still on the glass (a trackpad or mouse click is not a finger).
     private func activeTouches(_ event: UIEvent?) -> Set<UITouch> {
-        (event?.allTouches ?? []).filter { $0.view === self && $0.phase != .ended && $0.phase != .cancelled }
+        (event?.allTouches ?? []).filter {
+            $0.view === self && $0.type != .indirectPointer && $0.phase != .ended && $0.phase != .cancelled
+        }
+    }
+
+    /// Hands each pointer click to `handle` and returns the fingers.
+    private func pointerTouches(_ touches: Set<UITouch>, event: UIEvent?, _ handle: (UITouch) -> Void) -> Set<UITouch> {
+        var fingers: Set<UITouch> = []
+        for touch in touches {
+            if touch.type == .indirectPointer { handle(touch) } else { fingers.insert(touch) }
+        }
+        return fingers
+    }
+
+    private func releasePointer(_ touch: UITouch) {
+        guard let button = pointerPresses.removeValue(forKey: ObjectIdentifier(touch)) else { return }
+        input.pointerButton(button, down: false, at: touch.location(in: self), geometry: geometry)
     }
 
     private func centroid(_ touches: Set<UITouch>) -> CGPoint {
@@ -411,6 +471,7 @@ final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
 
     private func releaseHeldInput() {
         stopRepeat()
+        pointerPresses = [:]
         input.releaseAll()
     }
 

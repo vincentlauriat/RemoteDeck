@@ -329,6 +329,33 @@ final class TouchInputController {
         PointerLocation(x: UInt16(clamping: Int(point.x.rounded(.down))), y: UInt16(clamping: Int(point.y.rounded(.down))))
     }
 
+    // MARK: Pointer (iPad trackpad or mouse)
+
+    /// The system pointer moved over the screen (hover, or a drag with a button down): the remote pointer
+    /// follows it where it is, whatever the touch mode.
+    func pointerMoved(to point: CGPoint, geometry: FramebufferGeometry?) {
+        guard let geometry, let target = pixel(point, geometry: geometry, clamping: true) else { return }
+        moveCursor(to: target, geometry: geometry)
+    }
+
+    /// A pointer button went down or up at `point` (view points). Up is always sent.
+    func pointerButton(_ button: PointerButton, down: Bool, at point: CGPoint, geometry: FramebufferGeometry?) {
+        if let geometry, let target = pixel(point, geometry: geometry, clamping: true) {
+            moveCursor(to: target, geometry: geometry)
+        }
+        guard down || cursor != nil else { return }
+        emit(translator.pointerButton(button, down: down, at: cursor.map(location), modifierFlags: modifierFlags))
+        if !down { consumeSticky() }
+    }
+
+    /// A trackpad's two fingers or a mouse wheel, under the pointer: `delta` in view points, as a finger drag.
+    func pointerScrolled(by delta: CGVector, at point: CGPoint, began: Bool, geometry: FramebufferGeometry?) {
+        guard let geometry, let target = pixel(point, geometry: geometry, clamping: true) else { return }
+        moveCursor(to: target, geometry: geometry)
+        emit(translator.scroll(deltaX: delta.dx, deltaY: delta.dy, precise: true, phaseBegan: began,
+                               at: location(target), modifierFlags: modifierFlags))
+    }
+
     // MARK: Keys
 
     /// A hardware key went down (`UIKey`: HID usage and characters). Every key goes to the remote.
