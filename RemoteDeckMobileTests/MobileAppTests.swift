@@ -33,7 +33,8 @@ struct MobileAppTests {
     }
 
     @Test func mobileStringsExistInBothLanguages() {
-        for key in ["mobile_done", "mobile_sessions_pending_title", "mobile_sessions_pending_message"] {
+        for key in ["mobile_done", "screen_mode_trackpad", "screen_mode_direct", "screen_hide_keyboard",
+                    "screen_reset_zoom"] + ScreenAccessoryKey.allCases.map(\.accessibilityKey) {
             #expect(Strings.table["fr"]?[key]?.isEmpty == false)
             #expect(Strings.table["en"]?[key]?.isEmpty == false)
         }

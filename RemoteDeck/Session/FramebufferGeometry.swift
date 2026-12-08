@@ -12,6 +12,10 @@ import RemoteDeckCore
 ///   the visible part) picks what is shown. The offset is clamped here; moving it is up to the
 ///   Session Window (T3.5).
 ///
+/// `zoom` (iOS pinch, T10.5) multiplies either scale; 1, the default, leaves the mode's scale as is. Zoomed
+/// past the view on an axis, the framebuffer is clipped there and `scrollOffset` picks the visible part,
+/// as in `actual` mode.
+///
 /// The content origin is snapped to the device-pixel grid so 1:1 drawing samples whole texels.
 struct FramebufferGeometry: Equatable {
     let remoteWidth: Int
@@ -19,25 +23,27 @@ struct FramebufferGeometry: Equatable {
     let viewSize: CGSize
     let backingScale: CGFloat
     let mode: ScalingMode
+    let zoom: CGFloat
     /// Points per remote pixel.
     let scale: CGFloat
     /// The framebuffer in view points; in `actual` mode it may extend past the view.
     let contentRect: CGRect
 
     init(remoteWidth: Int, remoteHeight: Int, viewSize: CGSize, backingScale: CGFloat,
-         mode: ScalingMode, scrollOffset: CGPoint = .zero) {
+         mode: ScalingMode, scrollOffset: CGPoint = .zero, zoom: CGFloat = 1) {
         self.remoteWidth = remoteWidth
         self.remoteHeight = remoteHeight
         self.viewSize = viewSize
         self.backingScale = backingScale
         self.mode = mode
+        self.zoom = zoom
         let remote = CGSize(width: remoteWidth, height: remoteHeight)
         switch mode {
         case .fit:
             scale = remoteWidth > 0 && remoteHeight > 0
-                ? max(0, min(viewSize.width / remote.width, viewSize.height / remote.height)) : 0
+                ? max(0, min(viewSize.width / remote.width, viewSize.height / remote.height)) * zoom : 0
         case .actual:
-            scale = 1 / backingScale
+            scale = zoom / backingScale
         }
         let content = CGSize(width: remote.width * scale, height: remote.height * scale)
         let snap = { (value: CGFloat) in (value * backingScale).rounded(.down) / backingScale }
