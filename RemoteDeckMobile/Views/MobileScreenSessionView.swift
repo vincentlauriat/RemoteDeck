@@ -1,0 +1,259 @@
+import SwiftUI
+import SwiftData
+import RemoteDeckCore
+import RFBKit
+
+/// A screen session on iOS (Design › Screen session on iOS): a Mac, VNC or computer use machine full
+/// screen. The connecting overlay, the error banner and the "Unencrypted connection over the Internet"
+/// sheet are the Mac's. The toolbar switches the touch mode (trackpad or direct), shows the keyboard and its
+/// key row, and sets the scaling; a pinch zooms. Closing (Disconnect, Cancel) dismisses this screen, whose
+/// `onClose` runs `SessionManager.close`.
+struct MobileScreenSessionView: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(SessionManager.self) private var manager
+    @Environment(\.scenePhase) private var scenePhase
+    let session: SessionModel
+    let machineID: UUID
+    let onClose: () -> Void
+
+    @State private var view: FramebufferUIView?
+    @State private var mode: TouchInputController.Mode = .trackpad
+    @State private var keyboardShown = false
+    @State private var zoomed = false
+    @State private var editorRequest: EditorRequest?
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                FramebufferUIViewRepresentable(
+                    renderer: session.display?.renderer,
+                    scalingMode: session.scalingMode,
+                    modifierProfile: session.target.modifierProfile,
+                    onInput: { [weak session] messages in session?.sendInput(messages) },
+                    onCreate: { created in
+                        Task { @MainActor in attach(created) }   // not during the view update
+                    }
+                )
+                // The software keyboard covers the screen's bottom; the remote screen keeps its size.
+                .ignoresSafeArea(.keyboard)
+                .ignoresSafeArea(.container, edges: .bottom)
+                if session.phase != .connected || session.overlay != nil {
+                    // Takes the touches, so nothing reaches the remote before the first frame.
+                    Color.black.opacity(session.overlay != nil ? 0.6 : 0.35)
+                        .contentShape(Rectangle())
+                        .onTapGesture {}
+                }
+                if let overlay = session.overlay { connectingOverlay(overlay) }
+            }
+            .background(.black)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let failure = session.failure { banner(failure) }
+            }
+            .navigationTitle(session.target.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { toolbar }
+        }
+        // The Mac's "key window": the clipboard bridge (T10.5b) follows it. Here, this screen on show and the
+        // app in the foreground.
+        .onAppear { session.windowKeyChanged(scenePhase == .active) }
+        .onChange(of: scenePhase) { _, phase in session.windowKeyChanged(phase == .active) }
+        .onDisappear { session.windowKeyChanged(false) }
+        .sheet(item: $editorRequest) { request in
+            NavigationStack {
+                MachineEditorView(model: request.model) { _ in session.connect() }
+            }
+        }
+        // T5.3 H1: before any RFB byte of a first connection across the Internet.
+        .sheet(isPresented: Binding(get: { session.publicAddressConsent != nil }, set: { _ in })) {
+            publicAddressSheet
+                .presentationDetents([.medium])
+                .interactiveDismissDisabled()
+        }
+    }
+
+    // MARK: Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button(settings.t("session_disconnect"), role: .close) { onClose() }
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            if zoomed {
+                Button { view?.resetZoom() } label: {
+                    Label(settings.t("screen_reset_zoom"), systemImage: "minus.magnifyingglass")
+                }
+            }
+            Menu {
+                Picker(settings.t("screen_touch_mode"), selection: modeBinding) {
+                    Label(settings.t("screen_mode_trackpad"), systemImage: "rectangle.and.hand.point.up.left")
+                        .tag(TouchInputController.Mode.trackpad)
+                    Label(settings.t("screen_mode_direct"), systemImage: "hand.point.up.left")
+                        .tag(TouchInputController.Mode.direct)
+                }
+                Picker(settings.t("screen_scaling"), selection: scalingBinding) {
+                    Text(settings.t("scaling_fit")).tag(ScalingMode.fit)
+                    Text(settings.t("scaling_actual")).tag(ScalingMode.actual)
+                }
+            } label: {
+                Label(settings.t("screen_display_menu"), systemImage: mode == .trackpad
+                      ? "rectangle.and.hand.point.up.left" : "hand.point.up.left")
+            }
+            Button {
+                view?.showsSoftwareKeyboard.toggle()
+            } label: {
+                Label(settings.t(keyboardShown ? "screen_hide_keyboard" : "terminal_show_keyboard"),
+                      systemImage: keyboardShown ? "keyboard.chevron.compact.down" : "keyboard")
+            }
+            .disabled(session.phase != .connected)
+        }
+    }
+
+    private var modeBinding: Binding<TouchInputController.Mode> {
+        Binding(get: { mode }, set: { new in
+            mode = new
+            view?.input.mode = new
+        })
+    }
+
+    private var scalingBinding: Binding<ScalingMode> {
+        Binding(get: { session.scalingMode }, set: { session.scalingMode = $0 })
+    }
+
+    /// The session talks to this view (`SessionSurface`); input goes to `SessionModel.sendInput`.
+    private func attach(_ created: FramebufferUIView) {
+        view = created
+        session.surface = created
+        created.localize = { [settings] in settings.t($0) }
+        created.input.mode = mode
+        created.onZoomChange = { zoom in zoomed = zoom > 1 }
+        created.onSoftwareKeyboardChange = { shown in keyboardShown = shown }
+        created.onCaptureChange = { [weak session] capturing in
+            session?.inputStateChanged(capturing: capturing, systemShortcutsAvailable: false)
+        }
+        if session.phase == .connected { created.startCapture() }
+    }
+
+    // MARK: Overlay, banner, sheet
+
+    private func connectingOverlay(_ overlay: SessionModel.Overlay) -> some View {
+        VStack(spacing: 12) {
+            ProgressView().controlSize(.large).tint(.white)
+            Text(overlayText(overlay))
+                .font(.headline)
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+            if overlay == .waitingForNetwork {
+                Text(settings.t("session_waiting_network_detail"))
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            Button(settings.t("cancel")) { onClose() }
+                .buttonStyle(.bordered)
+                .tint(.white)
+        }
+        .padding(20)
+    }
+
+    private func overlayText(_ overlay: SessionModel.Overlay) -> String {
+        switch overlay {
+        case .connecting: settings.t("session_connecting", session.target.name)
+        case .adaptingResolution: settings.t("session_adapting_resolution")
+        case .reconnecting: settings.t("session_reconnecting", session.target.name)
+        case .waitingForNetwork: settings.t("session_waiting_network")
+        }
+    }
+
+    private func banner(_ failure: SessionFailure) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Rectangle().fill(.red).frame(width: 3)
+            Image(systemName: failure.isAuthentication ? "lock.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+                .padding(.top, 8)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(failure.message(settings.t))
+                    .font(.subheadline.weight(.semibold))
+                Group {
+                    switch failure.action {
+                    case .editCredentials:
+                        Button(settings.t("session_edit_credentials")) { editCredentials() }
+                    case .retry:
+                        Button(settings.t("session_retry")) { session.connect() }
+                    case .reconnect:
+                        Button(settings.t("session_reconnect")) { session.connect() }
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            .padding(.vertical, 8)
+            Spacer(minLength: 0)
+        }
+        .padding(.trailing, 12)
+        .background(.red.opacity(0.12))
+        .background(.background)
+    }
+
+    /// "Unencrypted connection over the Internet": Connect anyway is remembered for this machine on this
+    /// device; Cancel closes the screen.
+    private var publicAddressSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(settings.t("public_sheet_title"), systemImage: "exclamationmark.shield.fill")
+                .font(.headline)
+                .foregroundStyle(.orange)
+            Text(settings.t("public_sheet_body", session.publicAddressConsent ?? session.target.host))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(settings.t("public_sheet_note_device"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button(settings.t("cancel"), role: .cancel) {
+                    session.declinePublicInternet()
+                    onClose()
+                }
+                Button(settings.t("public_connect_anyway")) { session.connectOverPublicInternet() }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(20)
+    }
+
+    /// "Edit credentials" opens the Machine Editor; saving retries.
+    private func editCredentials() {
+        guard let machine = try? manager.context.fetch(FetchDescriptor<Machine>(
+            predicate: #Predicate { $0.id == machineID })).first else { return }
+        editorRequest = EditorRequest(model: MachineEditorModel(
+            machine: machine, context: manager.context, passwords: manager.passwords,
+            tester: manager.tester, defaultSharedClipboard: settings.defaultSharedClipboard,
+            publicConsents: manager.publicConsents, ssh: manager.ssh, sshTester: manager.sshTester,
+            keyPicker: AppPanels.keyFilePicker()))
+    }
+}
+
+/// SwiftUI wrapper for `FramebufferUIView`.
+struct FramebufferUIViewRepresentable: UIViewRepresentable {
+    let renderer: FramebufferRenderer?
+    var scalingMode: ScalingMode
+    var modifierProfile: ModifierProfile = .appleRemoteDesktop
+    var onInput: (([ClientMessage]) -> Void)?
+    var onCreate: ((FramebufferUIView) -> Void)?
+
+    func makeUIView(context: Context) -> FramebufferUIView {
+        let view = FramebufferUIView(frame: .zero)
+        updateUIView(view, context: context)
+        onCreate?(view)
+        return view
+    }
+
+    static func dismantleUIView(_ view: FramebufferUIView, coordinator: ()) {
+        view.tearDownInput()
+    }
+
+    func updateUIView(_ view: FramebufferUIView, context: Context) {
+        view.renderer = renderer
+        view.scalingMode = scalingMode
+        view.input.profile = modifierProfile
+        view.input.onInput = onInput
+    }
+}

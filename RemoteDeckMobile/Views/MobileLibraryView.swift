@@ -24,12 +24,14 @@ struct MobileLibraryView: View {
     /// The model of the sheet on screen, kept until its dismissal (`onboarding` is nil by then).
     @State private var presentedOnboarding: OnboardingModel?
     @State private var showsSettings = false
-    @State private var showsSessionsPending = false
     @State private var pendingDelete: Machine?
     /// The SSH machine whose terminal is on screen (full screen until Disconnect).
     @State private var openTerminal: OpenTerminal?
-    /// `-LibraryDemo ssh`: its terminal opens once (a full-screen cover may run `onAppear` again).
-    @State private var demoTerminalOpened = false
+    /// The Mac, VNC or computer use machine whose screen is on screen (full screen until Disconnect).
+    @State private var openScreen: OpenScreen?
+    /// `-LibraryDemo ssh | session | public`: its session opens once (a full-screen cover may run
+    /// `onAppear` again).
+    @State private var demoSessionOpened = false
 
     var body: some View {
         NavigationSplitView {
@@ -88,10 +90,11 @@ struct MobileLibraryView: View {
             // The session ended without this screen (its machine was deleted): the screen goes too.
             if live == false { openTerminal = nil }
         }
-        .alert(settings.t("mobile_sessions_pending_title"), isPresented: $showsSessionsPending) {
-            Button(settings.t("ok")) {}
-        } message: {
-            Text(settings.t("mobile_sessions_pending_message"))
+        .fullScreenCover(item: $openScreen) { open in
+            MobileScreenSessionView(session: open.session, machineID: open.id) { closeSession(open.id) }
+        }
+        .onChange(of: openScreen.map { sessions.hasSession($0.id) }) { _, live in
+            if live == false { openScreen = nil }
         }
         .alert(settings.t("error_title"), isPresented: alertBinding) {
             Button(settings.t("ok")) { dismissAlerts() }
@@ -109,8 +112,9 @@ struct MobileLibraryView: View {
             if LibraryDemo.opensEditor { openEditor(for: machines.sorted { $0.name < $1.name }.first) }
             if LibraryDemo.opensDiscovery { openDiscovery() }
             if LibraryDemo.showsSync { showsSettings = true }
-            if LibraryDemo.showsSSH, !demoTerminalOpened, let machine = machines.first(where: { $0.name == LibraryDemo.sshMachineName }) {
-                demoTerminalOpened = true
+            if !demoSessionOpened, let name = demoSessionMachineName,
+               let machine = machines.first(where: { $0.name == name }) {
+                demoSessionOpened = true
                 connect(machine)
             }
             #endif
@@ -240,23 +244,38 @@ struct MobileLibraryView: View {
         openEditor(for: nil, discovered: found)
     }
 
-    /// An SSH machine opens its terminal full screen (T10.4); screen sessions arrive in T10.5, until then
-    /// Connect says so for the other kinds and opens no session.
+    /// An SSH machine opens its terminal full screen (T10.4), the other kinds their remote screen (T10.5).
+    /// The session starts (or the running one is kept) once, here, before its screen shows.
     private func connect(_ machine: Machine) {
         guard machine.canConnect else { return }
-        guard machine.kindValue == .ssh else {
-            showsSessionsPending = true
-            return
+        if machine.kindValue == .ssh {
+            guard let terminal = sessions.terminal(for: machine.id) else { return }
+            openTerminal = OpenTerminal(id: machine.id, terminal: terminal)
+        } else {
+            guard let session = sessions.session(for: machine.id) else { return }
+            openScreen = OpenScreen(id: machine.id, session: session)
         }
-        // Starts the session (or keeps the running one) once, before the screen shows.
-        guard let terminal = sessions.terminal(for: machine.id) else { return }
-        openTerminal = OpenTerminal(id: machine.id, terminal: terminal)
     }
 
     /// Disconnect: the screen goes, then the session ends (`SessionManager.close`).
     private func closeTerminal(_ machineID: UUID) {
         openTerminal = nil
         sessions.close(machineID)
+    }
+
+    private func closeSession(_ machineID: UUID) {
+        openScreen = nil
+        sessions.close(machineID)
+    }
+
+    /// The machine a demo mode connects at launch: one session at a time on iOS.
+    private var demoSessionMachineName: String? {
+        #if DEBUG
+        if LibraryDemo.showsSSH { return LibraryDemo.sshMachineName }
+        if LibraryDemo.showsPublicAddress { return LibraryDemo.publicMachineName }
+        if LibraryDemo.opensSessions { return LibraryDemo.sessionMachineNames.first }
+        #endif
+        return nil
     }
 
     private func status(of machine: Machine) -> StatusPresentation {
@@ -310,4 +329,10 @@ struct MobileLibraryView: View {
 struct OpenTerminal: Identifiable {
     let id: UUID
     let terminal: TerminalSessionModel
+}
+
+/// The screen session's item, resolved once by Connect like `OpenTerminal`.
+struct OpenScreen: Identifiable {
+    let id: UUID
+    let session: SessionModel
 }

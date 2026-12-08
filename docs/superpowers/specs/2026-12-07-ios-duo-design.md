@@ -124,8 +124,9 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
   scene is not active.
 - Input: `TouchInputController` → RFBKit `InputTranslator` / `InputSender` (pure, shared).
   - Trackpad mode (default): one finger moves a remote cursor relatively, tap = click, two-finger tap =
-    right click, two-finger drag = scroll, tap-and-drag = drag, pinch = local zoom, three-finger drag (or
-    two-finger when zoomed) = pan.
+    right click, two-finger drag = scroll, tap-and-drag = drag, pinch = local zoom, three-finger drag = pan
+    (as built: two fingers always scroll, zoomed or not, so a gesture never changes meaning with the zoom;
+    in trackpad mode the pointer also pulls the zoomed screen along when it reaches an edge).
   - Direct mode (toggle): the touch point is the pointer.
   - Keyboard: a `UIKeyInput` first responder for the soft keyboard; an accessory row with sticky ⌃ ⌥ ⌘ ⇧,
     Esc, Tab, arrows, and a "keys" menu (Ctrl-Alt-Del equivalents, F-keys). Hardware keyboard through
@@ -135,6 +136,20 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
     (`prefersPointerLocked`) while the session has focus.
 - Clipboard: no polling. A toolbar "Send clipboard" reads `UIPasteboard` on tap (system paste control
   where available); remote cut text is offered as "Copy remote clipboard" (written only on tap) **(my call)**.
+- As built (T10.5a, 2026-12-08): `RemoteDeckMobile/Session/FramebufferUIView.swift` (the shared
+  `FramebufferRenderer` and `FramebufferRedrawState`; `CADisplayLink` invalidated off-window, visible only
+  outside the background; its own arrow at the remote pointer, since RFBKit asks for the cursor
+  pseudo-encoding and the server no longer draws it), `TouchInputController.swift` (pure: touches with an
+  injected time, hardware keys by HID usage, typed text, sticky row modifiers, all through one
+  `InputTranslator`; `releaseAll` on `willResignActive` and on teardown), `FramebufferZoom.swift` (pure zoom
+  around the pinch, pan and edge-follow on `FramebufferGeometry.zoom`, 1 by default, so the Mac is
+  unchanged) and RFBKit `HIDKeyboard` (HID usage → the Mac key code `InputTranslator` takes). The software
+  keyboard stays down until the toolbar's Keyboard button (an empty `inputView` keeps the hardware
+  keyboard); the remote screen keeps its size under it. `MobileScreenSessionView` = the Mac's connecting
+  overlay, banners and public-address sheet, a Display and Touch menu (touch mode, scaling, reset zoom);
+  Connect on a Mac, VNC or computer use machine opens it full screen (`OpenScreen`). Left for T10.5b: the
+  explicit clipboard send/receive, the iPad pointer (`UIPointerInteraction`, pointer lock), the keys menu
+  (F-keys, Ctrl-Alt-Del) and the tabletop layout of the screen session.
 
 ### Terminal on iOS
 
