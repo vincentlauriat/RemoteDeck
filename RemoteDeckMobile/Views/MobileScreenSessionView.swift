@@ -21,6 +21,7 @@ struct MobileScreenSessionView: View {
     @State private var keyboardShown = false
     @State private var zoomed = false
     @State private var editorRequest: EditorRequest?
+    private let deviceClipboard = AppPanels.deviceClipboard()
 
     var body: some View {
         NavigationStack {
@@ -44,6 +45,7 @@ struct MobileScreenSessionView: View {
                         .onTapGesture {}
                 }
                 if let overlay = session.overlay { connectingOverlay(overlay) }
+                if session.clipboardTooLarge { clipboardToast }
             }
             .background(.black)
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -99,6 +101,8 @@ struct MobileScreenSessionView: View {
                 Label(settings.t("screen_display_menu"), systemImage: mode == .trackpad
                       ? "rectangle.and.hand.point.up.left" : "hand.point.up.left")
             }
+            if session.clipboardSharing { pasteButton }
+            clipboardMenu
             Button {
                 view?.showsSoftwareKeyboard.toggle()
             } label: {
@@ -107,6 +111,73 @@ struct MobileScreenSessionView: View {
             }
             .disabled(session.phase != .connected)
         }
+    }
+
+    /// Paste: the device's clipboard to the remote one, read only on this tap (no paste prompt).
+    @ViewBuilder
+    private var pasteButton: some View {
+        if AppPanels.isDemo {
+            Button {
+                sendToRemote(Self.demoPastedText)
+            } label: {
+                Label(settings.t("screen_paste_to_remote"), systemImage: "doc.on.clipboard")
+            }
+            .disabled(session.phase != .connected)
+        } else {
+            PasteButton(payloadType: String.self) { strings in
+                let text = strings.joined(separator: "\n")
+                Task { @MainActor in sendToRemote(text) }
+            }
+            .labelStyle(.iconOnly)
+            .disabled(session.phase != .connected)
+        }
+    }
+
+    /// Shared Clipboard for this session (the Mac's toolbar toggle), and the remote clipboard copied to the
+    /// device on a tap.
+    private var clipboardMenu: some View {
+        Menu {
+            Toggle(settings.t("session_clipboard"), isOn: Binding(
+                get: { session.clipboardSharing },
+                set: { session.setClipboardSharingFromToolbar($0) }))
+            if session.clipboardSharing {
+                if let text = session.remoteClipboardText {
+                    Button(settings.t("screen_copy_remote_clipboard"), systemImage: "doc.on.doc") {
+                        deviceClipboard.copy(text)
+                    }
+                } else {
+                    Text(settings.t("screen_remote_clipboard_empty"))
+                }
+            }
+        } label: {
+            Label(settings.t("screen_clipboard_menu"), systemImage: session.clipboardSharing
+                  ? "list.clipboard.fill" : "list.clipboard")
+        }
+    }
+
+    private func sendToRemote(_ text: String) {
+        session.sendClipboard(text)
+    }
+
+    private static var demoPastedText: String {
+        #if DEBUG
+        LibraryDemo.pastedText
+        #else
+        ""
+        #endif
+    }
+
+    private var clipboardToast: some View {
+        VStack {
+            Spacer()
+            Text(settings.t("session_clipboard_too_large"))
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.bottom, 24)
+        }
+        .allowsHitTesting(false)
     }
 
     private var modeBinding: Binding<TouchInputController.Mode> {

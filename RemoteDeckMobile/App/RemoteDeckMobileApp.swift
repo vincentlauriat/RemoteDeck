@@ -15,8 +15,9 @@ struct RemoteDeckMobileApp: App {
     private let app: AppComposition
 
     init() {
-        // No clipboard path on iOS before T10.5 (explicit send/receive): never the system pasteboard.
-        let app = AppComposition(systemPasteboard: { InMemoryPasteboard() })
+        // Explicit clipboard (T10.5b): the sessions never read or write a pasteboard on their own; the screen's
+        // Paste button and "Copy Remote Clipboard" (`DeviceClipboard`) are the only paths, each on a tap.
+        let app = AppComposition(systemPasteboard: { InMemoryPasteboard() }, clipboardMode: .explicit)
         self.app = app
         _settings = State(initialValue: app.settings)
         _library = State(initialValue: app.library)

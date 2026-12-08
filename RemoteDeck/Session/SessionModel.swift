@@ -296,6 +296,9 @@ final class SessionModel {
     }
     /// "Clipboard too large" toast, for 2 s.
     private(set) var clipboardTooLarge = false
+    /// iOS (`ClipboardBridge.Mode.explicit`): the latest remote clipboard text, for "Copy Remote
+    /// Clipboard"; nil while sharing is off.
+    private(set) var remoteClipboardText: String?
     /// The address the last attempt reached, once TCP was up (T5.3 H1): a public one shows the orange
     /// badge in the toolbar.
     private(set) var remoteAddress: RemoteAddress?
@@ -394,6 +397,7 @@ final class SessionModel {
     init(machine: Machine, context: ModelContext, passwords: any MachinePasswordStore,
          display: SessionDisplayModel?, clock: SessionClock = .live,
          pasteboard: any ClipboardPasteboard, clipboardPollInterval: Duration? = .milliseconds(500),
+         clipboardMode: ClipboardBridge.Mode = .automatic,
          resilience: SessionResilience = SessionResilience(),
          reconnectClock: any ReachabilityClock = ContinuousReachabilityClock(),
          publicConsents: any PublicAddressConsents = InMemoryPublicAddressConsents(),
@@ -410,8 +414,9 @@ final class SessionModel {
         self.clock = clock
         self.makeConnection = makeConnection
         clipboard = ClipboardBridge(pasteboard: pasteboard, isEnabled: machine.sharedClipboard,
-                                    pollInterval: clipboardPollInterval)
+                                    pollInterval: clipboardPollInterval, mode: clipboardMode)
         clipboard.send = { [weak self] text in self?.shareClipboard(text) }
+        clipboard.onRemoteText = { [weak self] text in self?.remoteClipboardText = text }
         clipboard.onTooLarge = { [weak self] in self?.showClipboardTooLarge() }
     }
 
@@ -634,6 +639,12 @@ final class SessionModel {
     /// The Session Window became or stopped being key: the clipboard is read only while it is.
     func windowKeyChanged(_ key: Bool) {
         clipboard.windowKeyChanged(key)
+    }
+
+    /// iOS's Paste button: the text the user handed over goes to the remote clipboard (explicit mode).
+    @discardableResult
+    func sendClipboard(_ text: String) -> Bool {
+        clipboard.offer(text)
     }
 
     private func shareClipboard(_ text: String) {

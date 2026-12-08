@@ -150,6 +150,13 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
   Connect on a Mac, VNC or computer use machine opens it full screen (`OpenScreen`). Left for T10.5b: the
   explicit clipboard send/receive, the iPad pointer (`UIPointerInteraction`, pointer lock), the keys menu
   (F-keys, Ctrl-Alt-Del) and the tabletop layout of the screen session.
+- As built (T10.5b clipboard, 2026-12-08): `ClipboardBridge.Mode.explicit` (iOS, through
+  `AppComposition(clipboardMode:)` → `SessionManager` → `SessionModel`): the bridge never reads or writes a
+  pasteboard; `offer` sends what the user pasted, `remoteText` (`SessionModel.remoteClipboardText`) keeps the
+  latest server text, sanitized. The toolbar's Paste is SwiftUI's `PasteButton` (read on the tap only, no
+  prompt), shown while Shared Clipboard is on; the Clipboard menu has the Shared Clipboard toggle and "Copy
+  Remote Clipboard" (`DeviceClipboardWriting`: `UIPasteboard.general`, a stderr line in a demo mode). Sharing
+  rules are the Mac's (machine default, off on a public address unless chosen).
 
 ### Terminal on iOS
 
