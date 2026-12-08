@@ -101,6 +101,7 @@ struct MobileScreenSessionView: View {
                 Label(settings.t("screen_display_menu"), systemImage: mode == .trackpad
                       ? "rectangle.and.hand.point.up.left" : "hand.point.up.left")
             }
+            keysMenu
             if session.clipboardSharing { pasteButton }
             clipboardMenu
             Button {
@@ -111,6 +112,33 @@ struct MobileScreenSessionView: View {
             }
             .disabled(session.phase != .connected)
         }
+    }
+
+    /// Function keys, navigation keys and the chords iOS keeps for itself, sent to the remote.
+    private var keysMenu: some View {
+        Menu {
+            Menu(settings.t("screen_keys_function")) {
+                ForEach(ScreenKeyChord.functionKeys, id: \.self) { chord in
+                    Button(chord.literalTitle ?? "") { send(chord) }
+                }
+            }
+            ForEach(ScreenKeyChord.navigationKeys, id: \.self) { chord in
+                Button(settings.t(chord.titleKey)) { send(chord) }
+            }
+            Divider()
+            ForEach(ScreenKeyChord.systemChords(for: session.target.modifierProfile), id: \.self) { chord in
+                Button(settings.t(chord.titleKey)) { send(chord) }
+            }
+        } label: {
+            Label(settings.t("screen_keys_menu"), systemImage: "command")
+        }
+        .disabled(session.phase != .connected)
+    }
+
+    /// The menu may have taken the keyboard from the screen: it goes back for the keys that follow.
+    private func send(_ chord: ScreenKeyChord) {
+        view?.input.chord(chord)
+        view?.startCapture()
     }
 
     /// Paste: the device's clipboard to the remote one, read only on this tap (no paste prompt).

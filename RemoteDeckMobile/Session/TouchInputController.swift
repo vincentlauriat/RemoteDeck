@@ -404,6 +404,16 @@ final class TouchInputController {
         }
     }
 
+    /// A key of the Keys menu, with its own modifiers on top of those held or armed: they go down with
+    /// it and up after it; the held ones stay down, the sticky ones are spent.
+    func chord(_ chord: ScreenKeyChord) {
+        let flags = modifierFlags.union(chord.modifiers)
+        emit(translator.keyDown(KeyInput(keyCode: chord.keyCode, modifierFlags: flags)))
+        emit(translator.keyUp(KeyInput(keyCode: chord.keyCode, modifierFlags: flags)))
+        emit(translator.syncModifiers(modifierFlags))
+        consumeSticky()
+    }
+
     private func press(keyCode: UInt16, characters: String = "") {
         let flags = modifierFlags
         emit(translator.keyDown(KeyInput(keyCode: keyCode, characters: characters,
@@ -513,6 +523,83 @@ enum ScreenAccessoryKey: CaseIterable, Hashable {
         case .down: "terminal_key_down"
         case .up: "terminal_key_up"
         case .right: "terminal_key_right"
+        }
+    }
+}
+
+/// The Keys menu of a screen session (Design › Screen session on iOS): keys a phone keyboard lacks, and the
+/// chords iOS would take for itself. Ctrl-Alt-Del is for PC desktops (`x11` profile), the Mac's chords for a
+/// Mac (`appleRemoteDesktop`).
+enum ScreenKeyChord: Hashable, CaseIterable {
+    case f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12
+    case forwardDelete, home, end, pageUp, pageDown
+    case controlAltDelete
+    case forceQuit, appSwitcher, spotlight
+
+    static let functionKeys: [ScreenKeyChord] = [.f1, .f2, .f3, .f4, .f5, .f6, .f7, .f8, .f9, .f10, .f11, .f12]
+    static let navigationKeys: [ScreenKeyChord] = [.forwardDelete, .home, .end, .pageUp, .pageDown]
+
+    /// The chords for this kind of remote machine.
+    static func systemChords(for profile: ModifierProfile) -> [ScreenKeyChord] {
+        switch profile {
+        case .appleRemoteDesktop: [.forceQuit, .appSwitcher, .spotlight]
+        case .x11: [.controlAltDelete]
+        }
+    }
+
+    /// The Mac key code (`kVK_*`) `InputTranslator` takes.
+    var keyCode: UInt16 {
+        switch self {
+        case .f1: 0x7A
+        case .f2: 0x78
+        case .f3: 0x63
+        case .f4: 0x76
+        case .f5: 0x60
+        case .f6: 0x61
+        case .f7: 0x62
+        case .f8: 0x64
+        case .f9: 0x65
+        case .f10: 0x6D
+        case .f11: 0x67
+        case .f12: 0x6F
+        case .forwardDelete, .controlAltDelete: 0x75
+        case .home: 0x73
+        case .end: 0x77
+        case .pageUp: 0x74
+        case .pageDown: 0x79
+        case .forceQuit: 0x35
+        case .appSwitcher: 0x30
+        case .spotlight: 0x31
+        }
+    }
+
+    var modifiers: MacModifierFlags {
+        switch self {
+        case .controlAltDelete: [.control, .option]
+        case .forceQuit: [.option, .command]
+        case .appSwitcher, .spotlight: .command
+        default: []
+        }
+    }
+
+    /// A function key's own name, or nil for a localized title (`titleKey`).
+    var literalTitle: String? {
+        guard let index = Self.functionKeys.firstIndex(of: self) else { return nil }
+        return "F\(index + 1)"
+    }
+
+    var titleKey: String {
+        switch self {
+        case .forwardDelete: "screen_key_forward_delete"
+        case .home: "screen_key_home"
+        case .end: "screen_key_end"
+        case .pageUp: "screen_key_page_up"
+        case .pageDown: "screen_key_page_down"
+        case .controlAltDelete: "screen_key_ctrl_alt_del"
+        case .forceQuit: "screen_key_force_quit"
+        case .appSwitcher: "screen_key_app_switcher"
+        case .spotlight: "screen_key_spotlight"
+        default: "screen_keys_function"
         }
     }
 }
