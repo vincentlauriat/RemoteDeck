@@ -243,13 +243,30 @@ final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate, 
         return recognizer.numberOfTouches <= 2   // a trackpad pinch reports no touch
     }
 
+    /// The remote image, where the system pointer gives way to the remote arrow; nil before the first frame.
+    private func remoteContent(containing point: CGPoint) -> Bool {
+        guard let geometry else { return false }
+        return geometry.contentRect.contains(point)
+    }
+
+    /// Over the remote image only: before the first frame and over the letterbox the system pointer shows.
+    func pointerInteraction(_ interaction: UIPointerInteraction, regionFor request: UIPointerRegionRequest,
+                            defaultRegion: UIPointerRegion) -> UIPointerRegion? {
+        guard let geometry, geometry.contentRect.contains(request.location) else { return nil }
+        return UIPointerRegion(rect: geometry.contentRect, identifier: "remote-screen" as NSString)
+    }
+
     func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
         .hidden()
     }
 
     @objc private func hovered(_ recognizer: UIHoverGestureRecognizer) {
         guard recognizer.state == .began || recognizer.state == .changed else { return }
-        input.pointerMoved(to: recognizer.location(in: self), geometry: geometry)
+        // An Apple Pencil hovering is not a pointer: its touches stay relative, like a finger's.
+        guard recognizer.zOffset == 0 else { return }
+        let point = recognizer.location(in: self)
+        guard remoteContent(containing: point) else { return }
+        input.pointerMoved(to: point, geometry: geometry)
     }
 
     @objc private func scrolled(_ recognizer: UIPanGestureRecognizer) {
@@ -324,6 +341,8 @@ final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate, 
         // A touch takes the hardware keyboard back (after a sheet, or a keyboard dismissed).
         if !isFirstResponder { _ = becomeFirstResponder() }
         let fingers = pointerTouches(touches, event: event) { touch in
+            // A click on the letterbox, or before the first frame, is not a click on the remote screen.
+            guard remoteContent(containing: touch.location(in: self)) else { return }
             let button: PointerButton = event?.buttonMask.contains(.secondary) == true ? .right : .left
             pointerPresses[ObjectIdentifier(touch)] = button
             input.pointerButton(button, down: true, at: touch.location(in: self), geometry: geometry)
@@ -333,6 +352,8 @@ final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate, 
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         let fingers = pointerTouches(touches, event: event) { touch in
+            // A drag that started on the remote screen follows the pointer (clamped at the edges).
+            guard pointerPresses[ObjectIdentifier(touch)] != nil else { return }
             input.pointerMoved(to: touch.location(in: self), geometry: geometry)
         }
         if !fingers.isEmpty { reportChanged(fingers, event: event) }
