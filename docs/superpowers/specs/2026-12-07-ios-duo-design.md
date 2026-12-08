@@ -176,6 +176,9 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
 
 ### Foldable layout (Duo)
 
+- As built for the terminal (2026-12-08, from Tether): `FoldPosture.posture(hinge:regularWidth:screen:)` → `.tabletop`
+  or `.normal`; `TabletopGeometry` puts the key row 80 pt below the hinge (the keyboard frame iOS declares starts
+  above the hinge but is transparent down to the keys, so an input accessory would sit in the fold).
 - `FoldPosture` (pure, shared, tested): `posture(status:angle:size:)` → `.folded` (outer screen),
   `.flat` (unfolded), `.tabletop` (partially open, angle in a range, landscape hinge) and `.unknown`.
 - `HingeObserver`: a thin `UIHingeInteraction` adapter (`@available(iOS 27.1, *)`), publishing the

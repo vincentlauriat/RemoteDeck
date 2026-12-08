@@ -17,6 +17,15 @@ struct MobileTerminalSessionView: View {
 
     @State private var surface: GhosttyTerminalSurface?
     @State private var editorRequest: EditorRequest?
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var hinge: HingeReading?
+    @State private var screenSize: CGSize = .zero
+
+    /// iPhone Duo half open (Design › Foldable layout): the session above the hinge, the keyboard and the key
+    /// row below it, no navigation bar.
+    private var isTabletop: Bool {
+        FoldPosture.posture(hinge: hinge, regularWidth: sizeClass == .regular, screen: screenSize) == .tabletop
+    }
 
     private var appearance: TerminalAppearance {
         TerminalAppearance(theme: settings.terminalTheme(isDark: colorScheme == .dark),
@@ -26,31 +35,31 @@ struct MobileTerminalSessionView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                if let surface {
-                    TerminalSurfaceRepresentable(surface: surface)
-                        .accessibilityLabel(settings.t("terminal_accessibility_label"))
-                        .ignoresSafeArea(.container, edges: .bottom)
+            GeometryReader { proxy in
+                let geometry = TabletopGeometry(height: proxy.size.height, topInset: proxy.safeAreaInsets.top,
+                                                bottomInset: proxy.safeAreaInsets.bottom)
+                // One terminal in every posture: re-hosting its view would drop the keyboard.
+                VStack(spacing: 0) {
+                    sessionContent
+                        .frame(height: isTabletop ? geometry.sessionHeight : proxy.size.height)
+                    if isTabletop && !geometry.keyboardUp { tabletopPanel }
+                    if isTabletop { Spacer(minLength: 0) }
                 }
-                if terminal.overlay != nil {
-                    Color.black.opacity(0.6)
-                        .contentShape(Rectangle())
-                        .onTapGesture {}
-                } else if terminal.phase != .connected {
-                    Color.black.opacity(0.35).allowsHitTesting(false)
+                .overlay(alignment: .topLeading) {
+                    if isTabletop, geometry.keyboardUp, let bar = (surface?.view as? TerminalView)?.inlineAccessoryBar {
+                        InlineAccessoryBar(view: bar)
+                            .frame(width: proxy.size.width, height: TerminalAccessoryBar.height)
+                            .offset(y: geometry.barTop(barHeight: TerminalAccessoryBar.height))
+                    }
                 }
-                if let overlay = terminal.overlay { connectingOverlay(overlay) }
             }
-            .background(Color(cgColor: appearance.theme.background.cgColor))
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if let failure = terminal.failure {
-                    banner(failure)
-                } else if terminal.phase == .ended {
-                    endedBar
-                }
+            .background(Color(cgColor: appearance.theme.background.cgColor).ignoresSafeArea())
+            .background {
+                HingeObserver(onChange: { hinge = $0 }, onScreen: { screenSize = $0 })
             }
             .navigationTitle(terminal.target.name)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(isTabletop ? .hidden : .automatic, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(settings.t("session_disconnect"), role: .close) { onClose() }
@@ -67,41 +76,70 @@ struct MobileTerminalSessionView: View {
             }
         }
         .onAppear(perform: attachSurface)
+        .onChange(of: isTabletop, initial: true) { _, tabletop in enterPosture(tabletop: tabletop) }
         .onChange(of: appearance) { _, new in surface?.apply(new) }
         .onChange(of: terminal.phase) { _, phase in focusIfConnected(phase) }
         .sheet(item: $editorRequest) { request in
             MachineEditorView(model: request.model) { _ in terminal.connect() }
         }
-        .background {
-            Color.clear.sheet(isPresented: Binding(get: { terminal.hostKeyPrompt != nil }, set: { _ in })) {
-                if let prompt = terminal.hostKeyPrompt {
-                    HostKeySheet(prompt: prompt, onTrust: { terminal.trustHostKey() },
-                                 onCancel: { terminal.rejectHostKey() })
-                        .interactiveDismissDisabled()
-                }
+        .modifier(SessionSheets(terminal: terminal, onClose: onClose))
+    }
+
+    /// The terminal, its overlays and its banners.
+    private var sessionContent: some View {
+        ZStack {
+            if let surface {
+                TerminalSurfaceRepresentable(surface: surface)
+                    .accessibilityLabel(settings.t("terminal_accessibility_label"))
+                    .ignoresSafeArea(.container, edges: .bottom)
+            }
+            if terminal.overlay != nil {
+                Color.black.opacity(0.6)
+                    .contentShape(Rectangle())
+                    .onTapGesture {}
+            } else if terminal.phase != .connected {
+                Color.black.opacity(0.35).allowsHitTesting(false)
+            }
+            if let overlay = terminal.overlay { connectingOverlay(overlay) }
+        }
+        .background(Color(cgColor: appearance.theme.background.cgColor))
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let failure = terminal.failure {
+                banner(failure)
+            } else if terminal.phase == .ended {
+                endedBar
             }
         }
-        .background {
-            Color.clear.sheet(isPresented: Binding(get: { terminal.fileTransfer != nil }, set: { _ in })) {
-                if let transfer = terminal.fileTransfer {
-                    FileTransferSheet(model: transfer, machineName: terminal.target.name,
-                                      onEnd: { terminal.endFileTransfer() })
-                        .presentationDetents([.medium, .large])
+    }
+
+    /// Tabletop with the keyboard down: the session's name and what the hidden navigation bar offered.
+    private var tabletopPanel: some View {
+        VStack(spacing: 12) {
+            Text(terminal.target.name).font(.headline).lineLimit(1)
+            HStack(spacing: 12) {
+                Button(settings.t("session_disconnect"), systemImage: "xmark", action: onClose)
+                    .buttonStyle(.bordered)
+                filesMenu.buttonStyle(.bordered)
+                if !terminal.target.portForwards.isEmpty { forwardsMenu.buttonStyle(.bordered) }
+                Button(settings.t("terminal_show_keyboard"), systemImage: "keyboard") {
+                    _ = surface?.view.becomeFirstResponder()
                 }
+                .buttonStyle(.borderedProminent)
             }
         }
-        .background {
-            Color.clear.sheet(isPresented: Binding(get: { terminal.needsPassphrase }, set: { _ in })) {
-                PassphraseSheet(machineName: terminal.target.name, rejected: terminal.passphraseRejected,
-                                onConnect: { passphrase, remember in
-                                    terminal.providePassphrase(passphrase, remember: remember)
-                                },
-                                onCancel: {
-                                    terminal.cancelPassphrase()
-                                    onClose()
-                                })
-                    .interactiveDismissDisabled()
-            }
+        .padding(.top, TabletopGeometry.foldClearance * 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.bar)
+    }
+
+    /// Entering tabletop: the key row moves onto the keys, and the keyboard rises once the layout is in place.
+    private func enterPosture(tabletop: Bool) {
+        guard let view = surface?.view as? TerminalView else { return }
+        view.usesInlineAccessory = tabletop
+        guard tabletop, terminal.phase == .connected else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            if !view.isFirstResponder { _ = view.becomeFirstResponder() }
         }
     }
 
@@ -167,6 +205,7 @@ struct MobileTerminalSessionView: View {
         }
         if terminal.surface !== engine { terminal.attach(engine) }
         surface = engine
+        (engine.view as? TerminalView)?.usesInlineAccessory = isTabletop
         focusIfConnected(terminal.phase)
     }
 
@@ -282,4 +321,53 @@ private struct TerminalSurfaceRepresentable: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UIView { surface.view }
     func updateUIView(_ view: UIView, context: Context) {}
+}
+
+/// The tabletop key row, drawn by the layout.
+private struct InlineAccessoryBar: UIViewRepresentable {
+    let view: UIView
+
+    func makeUIView(context: Context) -> UIView { view }
+    func updateUIView(_ view: UIView, context: Context) {}
+}
+
+/// The Host Key, File Transfer and Passphrase sheets of a terminal screen.
+private struct SessionSheets: ViewModifier {
+    let terminal: TerminalSessionModel
+    let onClose: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                Color.clear.sheet(isPresented: Binding(get: { terminal.hostKeyPrompt != nil }, set: { _ in })) {
+                    if let prompt = terminal.hostKeyPrompt {
+                        HostKeySheet(prompt: prompt, onTrust: { terminal.trustHostKey() },
+                                     onCancel: { terminal.rejectHostKey() })
+                            .interactiveDismissDisabled()
+                    }
+                }
+            }
+            .background {
+                Color.clear.sheet(isPresented: Binding(get: { terminal.fileTransfer != nil }, set: { _ in })) {
+                    if let transfer = terminal.fileTransfer {
+                        FileTransferSheet(model: transfer, machineName: terminal.target.name,
+                                          onEnd: { terminal.endFileTransfer() })
+                            .presentationDetents([.medium, .large])
+                    }
+                }
+            }
+            .background {
+                Color.clear.sheet(isPresented: Binding(get: { terminal.needsPassphrase }, set: { _ in })) {
+                    PassphraseSheet(machineName: terminal.target.name, rejected: terminal.passphraseRejected,
+                                    onConnect: { passphrase, remember in
+                                        terminal.providePassphrase(passphrase, remember: remember)
+                                    },
+                                    onCancel: {
+                                        terminal.cancelPassphrase()
+                                        onClose()
+                                    })
+                        .interactiveDismissDisabled()
+                }
+            }
+    }
 }
