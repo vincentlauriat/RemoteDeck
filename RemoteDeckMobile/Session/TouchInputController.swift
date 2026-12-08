@@ -408,8 +408,7 @@ final class TouchInputController {
     /// it and up after it; the held ones stay down, the sticky ones are spent.
     func chord(_ chord: ScreenKeyChord) {
         let flags = modifierFlags.union(chord.modifiers)
-        emit(translator.keyDown(KeyInput(keyCode: chord.keyCode, characters: chord.characters,
-                                         charactersIgnoringModifiers: chord.characters, modifierFlags: flags)))
+        emit(translator.keyDown(KeyInput(keyCode: chord.keyCode, modifierFlags: flags)))
         emit(translator.keyUp(KeyInput(keyCode: chord.keyCode, modifierFlags: flags)))
         emit(translator.syncModifiers(modifierFlags))
         consumeSticky()
@@ -571,14 +570,6 @@ enum ScreenKeyChord: Hashable, CaseIterable {
         case .forceQuit: 0x35
         case .appSwitcher: 0x30
         case .spotlight: 0x31
-        }
-    }
-
-    var characters: String {
-        switch self {
-        case .appSwitcher: "\t"
-        case .spotlight: " "
-        default: ""
         }
     }
 

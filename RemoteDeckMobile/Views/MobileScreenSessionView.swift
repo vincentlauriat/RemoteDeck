@@ -119,20 +119,26 @@ struct MobileScreenSessionView: View {
         Menu {
             Menu(settings.t("screen_keys_function")) {
                 ForEach(ScreenKeyChord.functionKeys, id: \.self) { chord in
-                    Button(chord.literalTitle ?? "") { view?.input.chord(chord) }
+                    Button(chord.literalTitle ?? "") { send(chord) }
                 }
             }
             ForEach(ScreenKeyChord.navigationKeys, id: \.self) { chord in
-                Button(settings.t(chord.titleKey)) { view?.input.chord(chord) }
+                Button(settings.t(chord.titleKey)) { send(chord) }
             }
             Divider()
             ForEach(ScreenKeyChord.systemChords(for: session.target.modifierProfile), id: \.self) { chord in
-                Button(settings.t(chord.titleKey)) { view?.input.chord(chord) }
+                Button(settings.t(chord.titleKey)) { send(chord) }
             }
         } label: {
             Label(settings.t("screen_keys_menu"), systemImage: "command")
         }
         .disabled(session.phase != .connected)
+    }
+
+    /// The menu may have taken the keyboard from the screen: it goes back for the keys that follow.
+    private func send(_ chord: ScreenKeyChord) {
+        view?.input.chord(chord)
+        view?.startCapture()
     }
 
     /// Paste: the device's clipboard to the remote one, read only on this tap (no paste prompt).
