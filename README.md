@@ -193,7 +193,7 @@ Releases (maintainer): bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in
 - [x] **Step 7 — SSH machines** — terminal tabs, port forwards and SFTP file transfer, released in v1.1.0 (CloudKit Production schema deployed)
 - [x] **Step 8 — Apple on-device assistant** — released in v1.1.0; Private Cloud Compute waits for Apple's entitlement
 - [ ] **Step 9 — Terminal Assistant** — released in v1.1.0 (with copy and paste); a live check against the real Claude and Apple models pending
-- [ ] **Step 11 — Remote resolution** — adapt the remote Mac's display mode to the client window over SSH (`displayplacer`); built and tested on fakes, live check on a 5120×1440 Mac pending
+- [x] **Step 11 — Remote resolution** — adapt the remote Mac's display mode to the client window over SSH (`displayplacer`); checked live on a 5120×1440 Mac (v1.2.0)
 - [ ] **Screen-session File Transfer** (P2)
 
 ## Contributing
