@@ -216,6 +216,13 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
 - Local Network privacy: on iOS **every** connection to a LAN address (not only Bonjour) needs the
   permission; a first Connect may wait on the prompt. Denied → the "blocked" state with a Settings link.
   `NSLocalNetworkUsageDescription` and `NSBonjourServices` in the iOS Info.plist.
+  Built (T10.6b, also on the Mac, where macOS 15 applies the same privacy): RFBKit `LocalNetworkPrivacy`
+  (shared with `TCPProbe`); `RFBConnection` keeps waiting while the path says `localNetworkDenied` (the
+  prompt may be up; an "Allow" lets it go on) until the 10 s deadline, then `RFBError.localNetworkDenied`.
+  SSH (NIOPosix sockets, no path): an unreachable or timed-out open runs one 1 s `TCPProbe` of the same
+  address (`TerminalSessionModel.checkLocalNetwork`). Banner with "Open Settings" (iOS: the app's page in
+  Settings; Mac: Privacy & Security, whose Local Network pane has no documented URL anchor) and Retry; an
+  automatic attempt keeps it. Not covered: the Machine Editor's SSH Test still says "Unreachable".
 - Reachability: status dots only while foreground (`ReachabilityMonitor` started on `.active`, stopped on
   `.background`), no notifications. Built (T10.6): started once, at the first `.active` after onboarding
   (`AppComposition.startsReachabilityInForeground`), then paused and resumed by the same sleep / wake

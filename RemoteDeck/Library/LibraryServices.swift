@@ -215,6 +215,9 @@ enum TestConnectionFailure: Equatable, Sendable {
     case publicAddressNotConfirmed
     /// Not an RFB 3.x server (banner shown).
     case notRFBServer(banner: String)
+    /// Local Network privacy refused the connection (iOS, macOS 15; T10.6b): the way out is the
+    /// system's privacy settings, not this machine's fields.
+    case localNetworkDenied
     /// Protocol violation or crypto failure.
     case unexpectedResponse
     /// SSH: the server's key is not trusted and the Host Key Sheet was cancelled (its fingerprint).
@@ -239,6 +242,7 @@ enum TestConnectionFailure: Equatable, Sendable {
         switch error {
         case .cancelled: return nil
         case .network: self = .unreachable
+        case .localNetworkDenied: self = .localNetworkDenied
         case .timeout: self = .timedOut
         case .connectionClosed: self = .connectionClosed
         case .connectionRefused(let reason): self = .refused(reason: reason)
@@ -299,6 +303,7 @@ enum TestConnectionFailure: Equatable, Sendable {
             return list.isEmpty ? t("test_password_auth_missing") : "\(t("test_password_auth_missing")) (\(list))"
         case .publicAddressNotConfirmed: return t("test_public_not_confirmed")
         case .notRFBServer: return t("test_not_rfb")
+        case .localNetworkDenied: return t(LocalNetworkSettings.messageKey)
         case .unexpectedResponse: return t("test_unexpected")
         case .hostKeyUnknown: return t("test_host_key_unknown")
         case .hostKeyChanged: return t("test_host_key_changed")

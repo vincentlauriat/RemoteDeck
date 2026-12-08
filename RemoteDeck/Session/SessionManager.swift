@@ -47,6 +47,8 @@ final class SessionManager {
     @ObservationIgnored private let path: (any NetworkPathMonitoring)?
     @ObservationIgnored private var workspaceObservers: [any NSObjectProtocol] = []
     @ObservationIgnored private let workspaceCenter: NotificationCenter?
+    /// SSH sessions: is a failed address refused by Local Network privacy? (`TCPProbe` in the app.)
+    @ObservationIgnored private let checkLocalNetwork: @Sendable (String, Int) async -> Bool
     /// The last path state reported (`NetworkPathMonitoring`); available until told otherwise.
     @ObservationIgnored private(set) var isNetworkAvailable = true
     @ObservationIgnored private var isAsleep = false
@@ -72,8 +74,10 @@ final class SessionManager {
          makeSSHConnection: @escaping @MainActor (SessionTarget) -> any SSHSessionConnection = SessionManager.sshConnection,
          sshTester: any SSHTester = DisabledSSHTester(),
          makeTerminalAssistant: @escaping @MainActor (TerminalSessionModel) -> TerminalAssistantModel? = { _ in nil },
-         resolution: RemoteResolutionCoordinator? = nil) {
+         resolution: RemoteResolutionCoordinator? = nil,
+         checkLocalNetwork: @escaping @Sendable (String, Int) async -> Bool = { _, _ in false }) {
         self.resolution = resolution
+        self.checkLocalNetwork = checkLocalNetwork
         self.sshTester = sshTester
         self.makeTerminalAssistant = makeTerminalAssistant
         self.publicConsents = publicConsents
@@ -227,7 +231,8 @@ final class SessionManager {
         let terminal = TerminalSessionModel(machine: machine, context: context, resolver: ssh.resolver(passwords: passwords),
                                             trust: ssh.trustedHostKeys, secrets: ssh.secrets, clock: clock,
                                             resilience: resilience, reconnectClock: reconnectClock,
-                                            urlOpener: AppPanels.urlOpener(), makeConnection: makeSSHConnection)
+                                            urlOpener: AppPanels.urlOpener(), checkLocalNetwork: checkLocalNetwork,
+                                            makeConnection: makeSSHConnection)
         terminal.isNetworkAvailable = { [weak self] in self?.isNetworkAvailable ?? true }
         openCount += 1
         terminal.openOrder = openCount

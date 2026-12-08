@@ -59,10 +59,18 @@ public enum TCPProbe {
 
     /// Local Network denied: the path says so, or DNS-SD refused a `.local` name (PolicyDenied).
     static func classify(_ error: NWError, path: NWPath?) -> Outcome {
-        if path?.unsatisfiedReason == .localNetworkDenied { return .localNetworkDenied }
-        if case .dns(let code) = error, code == DNSServiceErrorType(kDNSServiceErr_PolicyDenied) {
-            return .localNetworkDenied
-        }
-        return .unreachable
+        LocalNetworkPrivacy.isDenied(reason: path?.unsatisfiedReason, error: error) ? .localNetworkDenied : .unreachable
+    }
+}
+
+/// Local Network privacy (TN3179; every LAN connection on iOS, and on macOS 15): one rule shared by the
+/// probe and `RFBConnection`.
+public enum LocalNetworkPrivacy {
+    /// The path's unsatisfied reason is `localNetworkDenied`, or DNS-SD refused a `.local` name
+    /// (PolicyDenied). Taken apart from `NWPath` so it can be tested.
+    public static func isDenied(reason: NWPath.UnsatisfiedReason?, error: NWError?) -> Bool {
+        if reason == .localNetworkDenied { return true }
+        if case .dns(let code)? = error, code == DNSServiceErrorType(kDNSServiceErr_PolicyDenied) { return true }
+        return false
     }
 }
