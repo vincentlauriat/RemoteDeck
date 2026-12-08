@@ -1,4 +1,5 @@
 import UIKit
+import UniformTypeIdentifiers
 import GhosttyEngine
 
 /// The terminal tab's view on iOS (Design › Terminal on iOS): draws `GhosttyTerminalSurface`'s row cache
@@ -10,18 +11,23 @@ import GhosttyEngine
 ///   to the system so the layout applies (the view is a `UIKeyInput`, not a `UITextInput`: there is no
 ///   marked text, so input methods that compose, such as CJK, are not supported yet). A key taken here
 ///   repeats while held, and its release is always sent, even after its modifier went.
-/// - Touch: a tap shows the keyboard; a one-finger drag scrolls (the scrollback, or wheel reports while
-///   the program tracks the mouse).
-/// - Paste only on an explicit action (⌘V, the accessory row's paste key). The accessory key reads
-///   `UIPasteboard` directly, so iOS asks for paste permission each time; ⌘V does not. A `UIPasteControl`
-///   (no prompt) comes with the edit menu in T10.4b.
+/// - Touch: a tap shows the keyboard (or clears a selection); a one-finger drag scrolls (the scrollback,
+///   or wheel reports while the program tracks the mouse); a long press selects the word under the finger,
+///   dragging on extends the selection, and lifting the finger shows the edit menu (Copy, and Paste when
+///   the keyboard is up).
+/// - Paste only on an explicit action: ⌘V, the edit menu's Paste, or the accessory row's `UIPasteControl`.
+///   None of them triggers iOS's paste permission prompt: the view never reads `UIPasteboard` on its own.
 @MainActor
-final class TerminalView: UIView, UIKeyInput {
+final class TerminalView: UIView, UIKeyInput, @MainActor UIEditMenuInteractionDelegate {
     weak var surface: GhosttyTerminalSurface?
 
-    /// The pasteboard: the general one in the app, replaced in tests.
+    /// The pasteboard: the general one in the app, replaced in tests. Read only on ⌘V or the edit menu's
+    /// Paste (system actions: no permission prompt).
     var readPasteboard: () -> String? = { UIPasteboard.general.string }
     var writePasteboard: (String) -> Void = { UIPasteboard.general.string = $0 }
+    /// The cell a long press started the selection on.
+    private var selectionAnchor: VTPoint?
+    private lazy var editMenu = UIEditMenuInteraction(delegate: self)
     /// Localizes the accessory row's VoiceOver labels (set by the SwiftUI view).
     var localize: (String) -> String = { $0 } {
         didSet { accessoryBar.localize = localize }
@@ -40,7 +46,11 @@ final class TerminalView: UIView, UIKeyInput {
     private var repeatTimer: Timer?
     static let repeatDelay: TimeInterval = 0.4
     static let repeatInterval: TimeInterval = 0.05
-    private lazy var accessoryBar = TerminalAccessoryBar { [weak self] key in self?.accessoryTapped(key) }
+    private lazy var accessoryBar: TerminalAccessoryBar = {
+        let bar = TerminalAccessoryBar { [weak self] key in self?.accessoryTapped(key) }
+        bar.pasteTarget = self
+        return bar
+    }()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -56,6 +66,11 @@ final class TerminalView: UIView, UIKeyInput {
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
         pan.maximumNumberOfTouches = 1
         addGestureRecognizer(pan)
+        // A finger that moves before the press is long scrolls instead (the pan wins).
+        addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(longPressed(_:))))
+        addInteraction(editMenu)
+        // The accessory row's `UIPasteControl` pastes plain text into this view.
+        pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [UTType.plainText.identifier])
     }
 
     @available(*, unavailable)
@@ -143,7 +158,85 @@ final class TerminalView: UIView, UIKeyInput {
     override var inputAccessoryView: UIView? { accessoryBar }
 
     @objc private func tapped() {
+        if hasSelectedText {
+            surface?.clearSelection()
+            editMenu.dismissMenu()
+            return
+        }
         if !isFirstResponder { _ = becomeFirstResponder() }
+    }
+
+    // MARK: Selection
+
+    @objc private func longPressed(_ press: UILongPressGestureRecognizer) {
+        let point = press.location(in: self)
+        switch press.state {
+        case .began: beginSelection(at: point)
+        case .changed: extendSelection(to: point)
+        case .ended: showEditMenu(at: point)
+        default: selectionAnchor = nil
+        }
+    }
+
+    private func cell(at point: CGPoint) -> VTPoint? {
+        guard let surface else { return nil }
+        return surface.grid.cell(at: point, columns: surface.terminal.columns, rows: surface.terminal.rows)
+    }
+
+    /// A long press: the word under the finger.
+    func beginSelection(at point: CGPoint) {
+        guard let cell = cell(at: point) else { return }
+        editMenu.dismissMenu()
+        selectionAnchor = cell
+        surface?.selectWord(at: cell)
+    }
+
+    /// The finger moves on after the long press: from where it started to where it is.
+    func extendSelection(to point: CGPoint) {
+        guard let anchor = selectionAnchor, let cell = cell(at: point) else { return }
+        // Back on the starting cell: the word again, not a one-cell range.
+        if cell == anchor { surface?.selectWord(at: anchor) } else { surface?.select(from: anchor, to: cell) }
+    }
+
+    private func showEditMenu(at point: CGPoint) {
+        selectionAnchor = nil
+        guard hasSelectedText else { return }
+        editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+    }
+
+    var hasSelectedText: Bool { !(surface?.selectionText ?? "").isEmpty }
+
+    /// Copy: the selection to the pasteboard, then the selection goes.
+    func copySelection() {
+        guard let text = surface?.selectionText, !text.isEmpty else { return }
+        writePasteboard(text)
+        surface?.clearSelection()
+    }
+
+    override func copy(_ sender: Any?) { copySelection() }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
+                             suggestedActions: [UIMenuElement]) -> UIMenu? {
+        // Copy is ours (the view need not be first responder); Paste comes from the suggested actions,
+        // which the system offers only while the keyboard is up.
+        let copy = UIAction(title: localize("menu_copy"), image: UIImage(systemName: "doc.on.doc")) {
+            [weak self] _ in self?.copySelection()
+        }
+        return UIMenu(children: [copy] + Self.removingCopy(suggestedActions))
+    }
+
+    /// The suggested actions without the system Copy (ours replaces it), looking inside inline menus.
+    static func removingCopy(_ elements: [UIMenuElement]) -> [UIMenuElement] {
+        elements.compactMap { element in
+            if let command = element as? UICommand, command.action == #selector(UIResponderStandardEditActions.copy(_:)) {
+                return nil
+            }
+            if let menu = element as? UIMenu {
+                let children = removingCopy(menu.children)
+                return children.isEmpty ? nil : menu.replacingChildren(children)
+            }
+            return element
+        }
     }
 
     // MARK: UIKeyInput / UITextInputTraits
@@ -294,12 +387,22 @@ final class TerminalView: UIView, UIKeyInput {
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         if action == #selector(paste(_:)) { return surface != nil }
+        if action == #selector(copy(_:)) { return hasSelectedText }
         return super.canPerformAction(action, withSender: sender)
     }
 
     override func paste(_ sender: Any?) {
         guard let surface, let text = readPasteboard(), !text.isEmpty else { return }
         surface.paste(text)
+    }
+
+    /// The accessory row's `UIPasteControl`: the system hands the items over, no prompt.
+    override func paste(itemProviders: [NSItemProvider]) {
+        guard let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return }
+        _ = provider.loadObject(ofClass: NSString.self) { [weak self] object, _ in
+            guard let text = object as? String, !text.isEmpty else { return }
+            Task { @MainActor in self?.surface?.paste(text) }
+        }
     }
 
     // MARK: Accessory row
@@ -317,7 +420,7 @@ final class TerminalView: UIView, UIKeyInput {
         case .toggleControl:
             controlArmed.toggle()
         case .paste:
-            paste(nil)
+            break   // a `UIPasteControl`: `paste(itemProviders:)`
         }
     }
 
@@ -328,6 +431,7 @@ final class TerminalView: UIView, UIKeyInput {
         switch pan.state {
         case .began:
             scrollRemainder = 0
+            editMenu.dismissMenu()
         case .changed:
             scrollRemainder += pan.translation(in: self).y
             pan.setTranslation(.zero, in: self)
@@ -358,11 +462,19 @@ final class TerminalView: UIView, UIKeyInput {
 final class TerminalAccessoryBar: UIInputView {
     private let onTap: (TerminalAccessoryKey) -> Void
     private var buttons: [TerminalAccessoryKey: UIButton] = [:]
+    private var pasteControl: UIPasteControl?
+    /// Where the paste control delivers (the terminal view).
+    weak var pasteTarget: (UIResponder & UIPasteConfigurationSupporting)? {
+        didSet { pasteControl?.target = pasteTarget }
+    }
     var controlArmed = false {
         didSet { buttons[.control]?.isSelected = controlArmed }
     }
     var localize: (String) -> String = { $0 } {
-        didSet { for (key, button) in buttons { button.accessibilityLabel = localize(key.accessibilityKey) } }
+        didSet {
+            for (key, button) in buttons { button.accessibilityLabel = localize(key.accessibilityKey) }
+            pasteControl?.accessibilityLabel = localize(TerminalAccessoryKey.paste.accessibilityKey)
+        }
     }
 
     init(onTap: @escaping (TerminalAccessoryKey) -> Void) {
@@ -374,6 +486,16 @@ final class TerminalAccessoryBar: UIInputView {
         stack.spacing = 6
         stack.distribution = .fillProportionally
         for key in TerminalAccessoryKey.allCases {
+            if key == .paste {
+                let configuration = UIPasteControl.Configuration()
+                configuration.displayMode = .iconOnly
+                configuration.cornerStyle = .medium
+                let control = UIPasteControl(configuration: configuration)
+                control.accessibilityLabel = key.accessibilityKey
+                pasteControl = control
+                stack.addArrangedSubview(control)
+                continue
+            }
             let button = makeButton(key)
             buttons[key] = button
             stack.addArrangedSubview(button)

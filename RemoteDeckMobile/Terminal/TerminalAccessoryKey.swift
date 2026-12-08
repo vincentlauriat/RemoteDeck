@@ -10,6 +10,7 @@ enum TerminalAccessoryKey: CaseIterable, Hashable {
         case send(VTKeyEvent)
         case text(String)
         case toggleControl
+        /// A `UIPasteControl` (the system pastes into the view, without a permission prompt).
         case paste
     }
 

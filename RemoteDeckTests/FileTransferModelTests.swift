@@ -49,6 +49,8 @@ private final class FakePanels: FileTransferPanels {
     var savePanelWaits = false
     private(set) var savePanelNames: [String] = []
     private(set) var cancelCount = 0
+    /// `downloadFinished(at:)` calls (iOS offers the file to the export picker there).
+    private(set) var finishedDownloads: [URL] = []
     private var waiting: CheckedContinuation<URL?, Never>?
 
     func chooseFilesToUpload() async -> [URL] { uploadChoice }
@@ -66,6 +68,11 @@ private final class FakePanels: FileTransferPanels {
         waiting?.resume(returning: nil)
         waiting = nil
     }
+
+    func downloadFinished(at destination: URL) { finishedDownloads.append(destination) }
+
+    private(set) var endedCount = 0
+    func transferEnded() { endedCount += 1 }
 }
 
 @MainActor
@@ -356,6 +363,29 @@ struct FileTransferModelTests {
         #expect(written.path.hasPrefix(files.temporaryRoot.path))
         #expect(files.temporaryLeftovers.isEmpty)
         #expect(await fake.closeCount == 1)
+        // Told once the bytes are in place, never before; the end is reported once.
+        #expect(panels.finishedDownloads == [destination])
+        #expect(panels.endedCount == 1)
+    }
+
+    /// A failed or cancelled download is never offered for export.
+    @Test func testFailedDownloadIsNotReportedFinished() async throws {
+        let files = try LocalFiles()
+        defer { files.remove() }
+        let fake = FakeFileTransfer(files: ["/home/pi/app.conf": Data("x".utf8)],
+                                    downloadFailure: .remote("permission denied"))
+        let panels = FakePanels()
+        panels.downloadChoice = files.root.appendingPathComponent("chosen.conf")
+        let model = model(.download, Opener(fake), files: files, panels: panels)
+        model.prepare()
+        #expect(await waitUntil { model.step == .chooseRemoteFile(path: "/home/pi/") })
+        model.setRemotePath("~/app.conf")
+        model.chooseDownloadLocation()
+        #expect(await waitUntil { model.step == .failed(.remote("permission denied")) })
+        #expect(panels.finishedDownloads.isEmpty)
+        #expect(panels.endedCount == 1)
+        model.cancel()   // Done after the failure: still once
+        #expect(panels.endedCount == 1)
     }
 
     @Test func testDownloadMissingRemoteFileSaysNoSuchFile() async throws {

@@ -149,10 +149,15 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
   accessory row (Esc, Tab, Ctrl sticky, arrows, `|`, `~`, `/`, `-`), hardware keyboard through
   `TerminalKeyTranslator` (made platform-neutral: it takes key + modifiers, not an `NSEvent`).
 - Selection: long press, drag handles, edit menu Copy; paste on the edit menu (an explicit tap).
+  As built (T10.4b): long press selects the word, dragging on extends, a tap clears; the edit menu has
+  Copy and, while the keyboard is up, the system Paste; the accessory paste key is a `UIPasteControl`.
 - Forwards: started as on the Mac; "Open" uses an in-app `SFSafariViewController` so the app stays in the
   foreground (Safari would suspend RemoteDeck and kill the listener).
 - SFTP: upload through `UIDocumentPickerViewController` (security-scoped URLs), download into the app's
-  temporary folder, then the export picker.
+  temporary folder, then the export picker. As built (T10.4b): uploads are picked as copies (removed at the
+  next pick); a download goes to a `RemoteDeck-export-` staging folder, `FileTransferPanels.downloadFinished(at:)`
+  (a no-op on the Mac) presents the export picker, and the folder goes once it answers (or at the next
+  download). "Import Key…" opens the file in place, so no copy of a private key is written.
 - Keys: `sshKey.<id>` items are already synchronizable (iCloud Keychain): a machine created on the Mac
   with an imported key works on the phone without action. "Import Key…" uses the Files picker. Trusted
   host keys are per device (`UserDefaultsTrustedHostKeys`): the Host Key Sheet appears once on the phone.
