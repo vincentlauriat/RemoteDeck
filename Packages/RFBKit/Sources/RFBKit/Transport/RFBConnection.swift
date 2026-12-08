@@ -106,6 +106,8 @@ public actor RFBConnection {
             do {
                 try await connection.startAndWaitUntilReady(queue: networkQueue,
                                                              onLocalNetworkDenied: { waitedForLocalNetwork.set() })
+                // Allowed and connected: a deadline passed later (a slow handshake) is a timeout.
+                waitedForLocalNetwork.clear()
                 let address = classify(connection.currentPath?.remoteEndpoint, host)
                 guard admit(address) else { throw RFBError.publicAddressNotAdmitted(address: address.text) }
                 while true {
@@ -410,10 +412,12 @@ public struct RFBSessionEvents: AsyncSequence, Sendable {
     }
 }
 
-/// Set once the connection waited for Local Network permission (`startAndWaitUntilReady`).
-private final class LocalNetworkFlag: Sendable {
+/// Set while the connection waits for Local Network permission (`startAndWaitUntilReady`); cleared
+/// once it is ready, so only a deadline passed before the TCP connection counts as a refusal.
+final class LocalNetworkFlag: Sendable {
     private let value = OSAllocatedUnfairLock(initialState: false)
     func set() { value.withLock { $0 = true } }
+    func clear() { value.withLock { $0 = false } }
     var isSet: Bool { value.withLock { $0 } }
 }
 

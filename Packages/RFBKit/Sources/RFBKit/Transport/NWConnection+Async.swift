@@ -58,7 +58,7 @@ final class PendingResult<Value: Sendable>: Sendable {
 extension NWConnection {
     /// Starts the connection and waits until it is ready.
     ///
-    /// `.waiting` is treated as a failure: Network.framework enters it on ECONNREFUSED or an
+    /// `.waiting` is treated as a failure (except a Local Network wait, below): Network.framework enters it on ECONNREFUSED or an
     /// unreachable host and would otherwise retry until the deadline.
     ///
     /// Cancelling the calling task ends the wait at once with `RFBError.cancelled` (and cancels the
@@ -67,7 +67,8 @@ extension NWConnection {
     ///
     /// Except a wait for Local Network privacy (T10.6b): while the system may still be asking the user,
     /// the connection keeps waiting (an "Allow" lets it proceed), `onLocalNetworkDenied` is told and the
-    /// caller's deadline ends the wait. A `.failed` for that reason is `RFBError.localNetworkDenied`.
+    /// caller's deadline ends the wait. Without that callback (no deadline to end it) the wait fails at
+    /// once. A `.failed` for that reason is `RFBError.localNetworkDenied`.
     func startAndWaitUntilReady(queue: DispatchQueue,
                                 onLocalNetworkDenied: (@Sendable () -> Void)? = nil) async throws {
         let pending = PendingResult<Void>()
@@ -79,8 +80,12 @@ extension NWConnection {
                     case .ready:
                         pending.resume(with: .success(()))
                     case .waiting(let error):
-                        if LocalNetworkPrivacy.isDenied(reason: self?.currentPath?.unsatisfiedReason, error: error) {
-                            onLocalNetworkDenied?()
+                        let denied = LocalNetworkPrivacy.isDenied(reason: self?.currentPath?.unsatisfiedReason, error: error)
+                        if denied, let onLocalNetworkDenied {
+                            onLocalNetworkDenied()
+                        } else if denied {
+                            pending.resume(with: .failure(.localNetworkDenied))
+                            self?.cancel()
                         } else {
                             pending.resume(with: .failure(.network(error.debugDescription)))
                             self?.cancel()

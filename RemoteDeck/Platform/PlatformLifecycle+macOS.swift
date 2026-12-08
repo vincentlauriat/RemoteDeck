@@ -19,6 +19,7 @@ enum PlatformLifecycle {
 enum LocalNetworkSettings {
     static let url = URL(string: "x-apple.systempreferences:com.apple.preference.security")!
     static let messageKey = "session_local_network_denied_mac"
+    static let buttonKey = "discovery_open_settings"
 }
 
 /// The platform's view class, for the seams that hand a view to SwiftUI (`TerminalSurface.view`).

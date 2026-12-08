@@ -324,7 +324,7 @@ struct TerminalSessionView: View {
             case .close:
                 Button(settings.t("terminal_close")) { dismissWindow() }
             case .openLocalNetworkSettings:
-                Button(settings.t("session_open_privacy_settings")) { openURL(LocalNetworkSettings.url) }
+                Button(settings.t(LocalNetworkSettings.buttonKey)) { openURL(LocalNetworkSettings.url) }
                 Button(settings.t("session_retry")) { terminal.connect() }
             }
         }

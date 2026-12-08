@@ -17,6 +17,7 @@ enum PlatformLifecycle {
 enum LocalNetworkSettings {
     @MainActor static var url: URL { URL(string: UIApplication.openSettingsURLString)! }
     static let messageKey = "session_local_network_denied_ios"
+    static let buttonKey = "session_open_privacy_settings"
 }
 
 /// The platform's view class, for the seams that hand a view to SwiftUI (`TerminalSurface.view`).

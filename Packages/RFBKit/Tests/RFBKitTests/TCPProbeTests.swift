@@ -121,6 +121,16 @@ struct TCPProbeTests {
         #expect(!LocalNetworkPrivacy.isDenied(reason: nil, error: nil))
     }
 
+    /// Review M1: allowed, then connected; a later deadline is a timeout again.
+    @Test func localNetworkFlagClearsOnceConnected() {
+        let flag = LocalNetworkFlag()
+        #expect(!flag.isSet)
+        flag.set()
+        #expect(flag.isSet)
+        flag.clear()
+        #expect(!flag.isSet)
+    }
+
     /// A deadline passed while waiting for the permission is the refusal, not a timeout.
     @Test func deadlineWhileWaitingForLocalNetworkIsTheRefusal() {
         let handshake = RFBHandshake(credentials: RFBCredentials(password: "x"))

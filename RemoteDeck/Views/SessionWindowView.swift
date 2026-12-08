@@ -268,7 +268,7 @@ struct SessionWindowView: View {
             case .reconnect:
                 Button(settings.t("session_reconnect")) { session.connect() }
             case .openLocalNetworkSettings:
-                Button(settings.t("session_open_privacy_settings")) { openURL(LocalNetworkSettings.url) }
+                Button(settings.t(LocalNetworkSettings.buttonKey)) { openURL(LocalNetworkSettings.url) }
                 Button(settings.t("session_retry")) { session.connect() }
             }
         }
