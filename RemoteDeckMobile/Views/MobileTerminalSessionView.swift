@@ -345,7 +345,8 @@ private struct TerminalSurfaceRepresentable: UIViewRepresentable {
 }
 
 /// The tabletop key row, drawn by the layout.
-private struct InlineAccessoryBar: UIViewRepresentable {
+/// A key row the layout places itself (tabletop): the terminal's and the screen session's.
+struct InlineAccessoryBar: UIViewRepresentable {
     let view: UIView
 
     func makeUIView(context: Context) -> UIView { view }

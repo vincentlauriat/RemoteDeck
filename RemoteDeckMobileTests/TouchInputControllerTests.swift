@@ -416,4 +416,20 @@ struct FramebufferUIViewTests {
         #expect(view.inputView == nil)
         #expect(view.inputAccessoryView is ScreenAccessoryBar)
     }
+
+    /// Tabletop: the keyboard has no accessory (iOS would put it in the fold); the layout's row follows the
+    /// sticky modifiers like the keyboard's.
+    @Test func tabletopMovesTheKeyRowOffTheKeyboard() {
+        let view = FramebufferUIView(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+        view.showsSoftwareKeyboard = true
+        view.usesInlineAccessory = true
+        #expect(view.inputAccessoryView == nil)
+        view.input.accessory(.command)
+        #expect(view.inlineAccessoryBar.sticky == .command)
+        view.inlineAccessoryBar.hidesKeyboardButton?.sendActions(for: .primaryActionTriggered)
+        #expect(!view.showsSoftwareKeyboard)
+        view.showsSoftwareKeyboard = true
+        view.usesInlineAccessory = false
+        #expect(view.inputAccessoryView is ScreenAccessoryBar)
+    }
 }
