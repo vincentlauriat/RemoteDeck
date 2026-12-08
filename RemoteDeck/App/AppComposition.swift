@@ -24,6 +24,9 @@ final class AppComposition {
     let container: ModelContainer
     let storeError: String?
     let onboardingLaunch: OnboardingLaunch
+    /// iOS: the status dots start from `ForegroundLifecycle`, not at launch (never under the hosted tests,
+    /// nor in a demo mode but `watch`). Always false on the Mac, which starts them at launch.
+    let startsReachabilityInForeground: Bool
     let notificationAuthorizer: any NotificationAuthorizing
     let tester: any ConnectionTester
     let sshTester: any SSHTester
@@ -187,6 +190,12 @@ final class AppComposition {
         let resolution: RemoteResolutionCoordinator? = nil
         #endif
         self.resolution = resolution
+        var resilience = SessionResilience()
+        #if !os(macOS)
+        // Back to the foreground the network is usually there already (no Wi-Fi to rejoin as after the
+        // Mac's sleep): a short grace, and a path still missing makes the session wait for it.
+        resilience.wakeGrace = .seconds(1)
+        #endif
         let sessions = SessionManager(context: container.mainContext, passwords: passwords,
                                       tester: tester, makeConnection: makeConnection,
                                       pasteboard: pasteboard, clipboardMode: clipboardMode,
@@ -198,7 +207,7 @@ final class AppComposition {
                 case .appleOnDevice, .applePrivateCloud: makeAppleEngine()
                 }
             }
-        }, path: sessionPath, workspaceCenter: powerCenter, publicConsents: publicConsents,
+        }, resilience: resilience, path: sessionPath, workspaceCenter: powerCenter, publicConsents: publicConsents,
                                       ssh: ssh, makeSSHConnection: makeSSHConnection, sshTester: sshTester,
                                       makeTerminalAssistant: { [claudeClient, makeAppleTerminalEngine, forcedProvider, pasteboard] terminal in
             #if DEBUG
@@ -301,12 +310,14 @@ final class AppComposition {
         } else {
             notificationDelegate = nil
         }
-        #if !os(macOS)
-        // iOS (T10.3): no probe at launch. Probes would open sockets (and could raise the Local Network
-        // prompt) before onboarding explains it; T10.6 starts the monitor on `.active` and stops it in
-        // the background (spec › Lifecycle and network).
-        monitorsReachability = false
-        #endif
+        #if os(macOS)
+        startsReachabilityInForeground = false
         if monitorsReachability { reachability.start() }
+        #else
+        // iOS (T10.6): no probe at launch. Probes open sockets (and may raise the Local Network prompt)
+        // before onboarding explains it: `ForegroundLifecycle` starts the monitor at the first `.active`
+        // once onboarding is done, and the background pauses it (spec › Lifecycle and network).
+        startsReachabilityInForeground = monitorsReachability
+        #endif
     }
 }
