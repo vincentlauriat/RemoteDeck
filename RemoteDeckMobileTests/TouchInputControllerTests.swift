@@ -426,6 +426,9 @@ struct FramebufferUIViewTests {
         #expect(view.inputAccessoryView == nil)
         view.input.accessory(.command)
         #expect(view.inlineAccessoryBar.sticky == .command)
+        view.inlineAccessoryBar.hidesKeyboardButton?.sendActions(for: .primaryActionTriggered)
+        #expect(!view.showsSoftwareKeyboard)
+        view.showsSoftwareKeyboard = true
         view.usesInlineAccessory = false
         #expect(view.inputAccessoryView is ScreenAccessoryBar)
     }

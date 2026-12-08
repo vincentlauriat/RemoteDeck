@@ -87,7 +87,10 @@ final class FramebufferUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
     private let cursorMarker = UIImageView()
     private lazy var accessoryBar = ScreenAccessoryBar { [weak self] key in self?.input.accessory(key) }
     /// The same key row, for the layout to place in the Duo's tabletop posture (`usesInlineAccessory`).
-    private(set) lazy var inlineAccessoryBar = ScreenAccessoryBar { [weak self] key in self?.input.accessory(key) }
+    /// It ends with a Hide Keyboard key: in tabletop the navigation bar is hidden and the keys cover the panel.
+    private(set) lazy var inlineAccessoryBar = ScreenAccessoryBar(
+        onTap: { [weak self] key in self?.input.accessory(key) },
+        onHideKeyboard: { [weak self] in self?.showsSoftwareKeyboard = false })
 
     /// Tabletop posture (iPhone Duo half open): iOS would lift the keyboard's accessory into the fold, so the
     /// keyboard gets none and the layout draws `inlineAccessoryBar` on the keys instead.
@@ -474,11 +477,17 @@ final class ScreenAccessoryBar: UIInputView {
         }
     }
 
+    private var hideKeyboardButton: UIButton?
+
     var localize: (String) -> String = { $0 } {
-        didSet { for (key, button) in buttons { button.accessibilityLabel = localize(key.accessibilityKey) } }
+        didSet {
+            for (key, button) in buttons { button.accessibilityLabel = localize(key.accessibilityKey) }
+            hideKeyboardButton?.accessibilityLabel = localize("screen_hide_keyboard")
+        }
     }
 
-    init(onTap: @escaping (ScreenAccessoryKey) -> Void) {
+    /// `onHideKeyboard`: a last key that puts the software keyboard away (the tabletop row).
+    init(onTap: @escaping (ScreenAccessoryKey) -> Void, onHideKeyboard: (() -> Void)? = nil) {
         super.init(frame: CGRect(x: 0, y: 0, width: 0, height: Self.height), inputViewStyle: .keyboard)
         allowsSelfSizing = true
         let stack = UIStackView()
@@ -488,6 +497,14 @@ final class ScreenAccessoryBar: UIInputView {
         for key in ScreenAccessoryKey.allCases {
             let button = Self.makeButton(key, onTap: onTap)
             buttons[key] = button
+            stack.addArrangedSubview(button)
+        }
+        if let onHideKeyboard {
+            var configuration = UIButton.Configuration.gray()
+            configuration.cornerStyle = .medium
+            configuration.image = UIImage(systemName: "keyboard.chevron.compact.down")
+            let button = UIButton(configuration: configuration, primaryAction: UIAction { _ in onHideKeyboard() })
+            hideKeyboardButton = button
             stack.addArrangedSubview(button)
         }
         let scroll = UIScrollView()
@@ -515,6 +532,7 @@ final class ScreenAccessoryBar: UIInputView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     func button(for key: ScreenAccessoryKey) -> UIButton? { buttons[key] }
+    var hidesKeyboardButton: UIButton? { hideKeyboardButton }
 
     private static func makeButton(_ key: ScreenAccessoryKey, onTap: @escaping (ScreenAccessoryKey) -> Void) -> UIButton {
         var configuration = UIButton.Configuration.gray()

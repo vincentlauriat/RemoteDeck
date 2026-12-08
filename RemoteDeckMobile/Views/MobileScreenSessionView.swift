@@ -102,7 +102,7 @@ struct MobileScreenSessionView: View {
                     }
                 )
                 // The software keyboard covers the screen's bottom; the remote screen keeps its size.
-                .ignoresSafeArea(.keyboard)
+                .ignoresSafeArea(isTabletop ? [] : .keyboard)
                 .ignoresSafeArea(.container, edges: .bottom)
                 if session.phase != .connected || session.overlay != nil {
                     // Takes the touches, so nothing reaches the remote before the first frame.
@@ -125,8 +125,11 @@ struct MobileScreenSessionView: View {
             Text(session.target.name).font(.headline).lineLimit(1)
             HStack(spacing: 12) {
                 Button(settings.t("session_disconnect"), systemImage: "xmark", action: onClose)
-                    .labelStyle(.iconOnly)
                     .buttonStyle(.bordered)
+                if zoomed {
+                    Button(settings.t("screen_reset_zoom"), systemImage: "minus.magnifyingglass") { view?.resetZoom() }
+                        .buttonStyle(.bordered)
+                }
                 displayMenu.buttonStyle(.bordered)
                 keysMenu.buttonStyle(.bordered)
                 if session.clipboardSharing { pasteButton.buttonStyle(.bordered) }
