@@ -24,6 +24,35 @@ struct ClipboardBridgeTests {
         return bridge
     }
 
+    @Test func explicitModeOffersButNeverTouchesThePasteboard() {
+        pasteboard.content = .text("on the phone")
+        let bridge = ClipboardBridge(pasteboard: pasteboard, isEnabled: true, pollInterval: .milliseconds(10),
+                                     mode: .explicit)
+        var offered: [String?] = []
+        bridge.send = { [sent] in sent.texts.append($0) }
+        bridge.onTooLarge = { [sent] in sent.tooLarge += 1 }
+        bridge.onRemoteText = { offered.append($0) }
+        #expect(!bridge.offer("before the session"))
+        bridge.sessionStarted()
+        bridge.windowKeyChanged(true)
+        bridge.poll()
+        bridge.receive("remote")
+        #expect(pasteboard.reads == 0)
+        #expect(pasteboard.content == .text("on the phone"))
+        #expect(bridge.remoteText == "remote")
+        #expect(sent.texts.isEmpty)
+
+        #expect(bridge.offer("pasted"))
+        #expect(sent.texts == ["pasted"])
+        #expect(!bridge.offer(String(repeating: "x", count: ServerMessageDecoder.maxCutTextLength + 1)))
+        #expect(sent.tooLarge == 1)
+
+        bridge.isEnabled = false
+        #expect(bridge.remoteText == nil)
+        #expect(offered == ["remote", nil])
+        #expect(!bridge.offer("off"))
+    }
+
     @Test func sendsTheCurrentTextWhenKeyAndEachChangeOnce() {
         pasteboard.content = .text("first")
         let bridge = bridge()

@@ -189,12 +189,13 @@ struct SessionModelTests {
     }
 
     /// A session whose connections are `fakes` (one per attempt, in order).
-    private func session(_ fakes: [FakeSessionConnection], pasteboard: InMemoryPasteboard = InMemoryPasteboard())
+    private func session(_ fakes: [FakeSessionConnection], pasteboard: InMemoryPasteboard = InMemoryPasteboard(),
+                         clipboardMode: ClipboardBridge.Mode = .automatic)
         -> (SessionModel, FakeSurface, Counter) {
         let counter = Counter()
         let model = SessionModel(machine: machine, context: context, passwords: passwords, display: nil,
                                  clock: clock.clock, pasteboard: pasteboard, clipboardPollInterval: nil,
-                                 reconnectClock: reconnectClock) { _ in
+                                 clipboardMode: clipboardMode, reconnectClock: reconnectClock) { _ in
             defer { counter.value += 1 }
             return fakes[min(counter.value, fakes.count - 1)]
         }
@@ -312,6 +313,40 @@ struct SessionModelTests {
         #expect(await fake.clipboardSharing == [false, true])
         #expect(machine.sharedClipboard == false)
         await model.close()
+    }
+
+    /// iOS (explicit mode): two sessions share one in-memory pasteboard. What the first one's server sent
+    /// never reaches the second one's server, nothing is read or written without a tap, and Paste sends.
+    @Test func explicitClipboardMovesNothingWithoutATap() async throws {
+        let pasteboard = InMemoryPasteboard()
+        let first = FakeSessionConnection(log: log)
+        let (a, _, _) = session([first], pasteboard: pasteboard, clipboardMode: .explicit)
+        try await connectToFirstFrame(a, first)
+        a.windowKeyChanged(true)
+        await first.emit(.serverCutText("from A\u{1B}[31m"))
+        #expect(await waitUntil { a.remoteClipboardText == "from A[31m" })   // sanitized, offered only
+        #expect(pasteboard.content == .none)
+        await a.close()
+
+        let second = FakeSessionConnection(log: log)
+        let (b, _, _) = session([second], pasteboard: pasteboard, clipboardMode: .explicit)
+        try await connectToFirstFrame(b, second)
+        b.windowKeyChanged(true)
+        b.clipboard.poll()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await second.sharedTexts.isEmpty)
+        #expect(pasteboard.reads == 0)
+
+        #expect(b.sendClipboard("typed on the phone"))
+        #expect(await waitUntilAsync { await second.sharedTexts == ["typed on the phone"] })
+
+        // Sharing off: Paste sends nothing and the remote text is dropped.
+        await second.emit(.serverCutText("from B"))
+        #expect(await waitUntil { b.remoteClipboardText == "from B" })
+        b.setClipboardSharingFromToolbar(false)
+        #expect(b.remoteClipboardText == nil)
+        #expect(!b.sendClipboard("again"))
+        await b.close()
     }
 
     /// A share stuck on a frozen peer does not hold up the next connection (each connect starts a

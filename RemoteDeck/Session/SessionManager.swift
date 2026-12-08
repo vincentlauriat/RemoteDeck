@@ -34,6 +34,8 @@ final class SessionManager {
     @ObservationIgnored let ssh: SSHServices
     @ObservationIgnored private let makeDisplay: @MainActor () -> SessionDisplayModel?
     @ObservationIgnored private let pasteboard: any ClipboardPasteboard
+    /// `.explicit` on iOS: no session reads the pasteboard or writes it without a tap.
+    @ObservationIgnored private let clipboardMode: ClipboardBridge.Mode
     @ObservationIgnored private let makeAssistant: @MainActor (SessionModel) -> AssistantModel?
     @ObservationIgnored private let makeTerminalAssistant: @MainActor (TerminalSessionModel) -> TerminalAssistantModel?
     @ObservationIgnored private let resilience: SessionResilience
@@ -58,6 +60,7 @@ final class SessionManager {
          makeConnection: @escaping @MainActor (SessionTarget) -> any SessionConnection = SessionManager.rfbConnection,
          makeDisplay: @escaping @MainActor () -> SessionDisplayModel? = SessionManager.metalDisplay,
          pasteboard: any ClipboardPasteboard,
+         clipboardMode: ClipboardBridge.Mode = .automatic,
          makeAssistant: @escaping @MainActor (SessionModel) -> AssistantModel? = { _ in nil },
          notificationCenter: NotificationCenter = .default,
          resilience: SessionResilience = SessionResilience(),
@@ -81,6 +84,7 @@ final class SessionManager {
         self.path = path
         self.workspaceCenter = workspaceCenter
         self.pasteboard = pasteboard
+        self.clipboardMode = clipboardMode
         self.makeAssistant = makeAssistant
         self.context = context
         self.passwords = passwords
@@ -194,7 +198,8 @@ final class SessionManager {
         if let session = sessions[machineID] { return session }
         guard let machine = fetchMachine(machineID), machine.kindValue != .ssh else { return nil }
         let session = SessionModel(machine: machine, context: context, passwords: passwords, display: makeDisplay(),
-                                   clock: clock, pasteboard: pasteboard, resilience: resilience,
+                                   clock: clock, pasteboard: pasteboard, clipboardMode: clipboardMode,
+                                   resilience: resilience,
                                    reconnectClock: reconnectClock, publicConsents: publicConsents,
                                    makeConnection: makeConnection)
         session.isNetworkAvailable = { [weak self] in self?.isNetworkAvailable ?? true }

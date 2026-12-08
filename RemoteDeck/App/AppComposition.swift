@@ -40,7 +40,8 @@ final class AppComposition {
     let framebufferDebugMode: String?
 
     /// `systemPasteboard`: the platform's pasteboard, used only in a normal launch.
-    init(systemPasteboard: @MainActor () -> any ClipboardPasteboard) {
+    /// `clipboardMode`: `.explicit` on iOS (nothing leaves or lands without a tap).
+    init(systemPasteboard: @MainActor () -> any ClipboardPasteboard, clipboardMode: ClipboardBridge.Mode = .automatic) {
         // The hosted RemoteDeckTests run inside this app: never open the user's on-disk store then.
         var inMemory = LibraryStore.isRunningTests()
         #if DEBUG
@@ -188,7 +189,7 @@ final class AppComposition {
         self.resolution = resolution
         let sessions = SessionManager(context: container.mainContext, passwords: passwords,
                                       tester: tester, makeConnection: makeConnection,
-                                      pasteboard: pasteboard,
+                                      pasteboard: pasteboard, clipboardMode: clipboardMode,
                                       makeAssistant: { [claudeClient, makeAppleEngine, forcedProvider] session in
             // The provider read when a conversation starts (Settings › Assistant).
             AssistantModel(port: session, provider: { forcedProvider ?? settings.assistantProvider }) { provider in

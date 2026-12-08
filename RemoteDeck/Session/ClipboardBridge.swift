@@ -64,14 +64,34 @@ final class InMemoryPasteboard: ClipboardPasteboard {
 ///   Latin-1 `?`, LF line ends) is skipped only while the local pasteboard is unchanged since that
 ///   exchange: after a local copy elsewhere, the same remote text is a new copy and is written.
 /// - Clipboard contents are never logged.
+///
+/// `Mode.explicit` (iOS, Design › Screen session on iOS): nothing moves without a tap. The pasteboard is
+/// never read or written; local text goes out only through `offer` (the screen's Paste button), and the
+/// latest remote text is kept in `remoteText` for "Copy Remote Clipboard".
 @MainActor
 final class ClipboardBridge {
+    enum Mode: Sendable {
+        /// The Mac: the pasteboard follows the key window both ways.
+        case automatic
+        /// iOS: `offer` and `remoteText` only.
+        case explicit
+    }
+
+    let mode: Mode
+    /// Explicit mode: the latest text from the server (sanitized), until sharing is turned off.
+    private(set) var remoteText: String? {
+        didSet { if remoteText != oldValue { onRemoteText(remoteText) } }
+    }
+    /// `remoteText` changed (set by its owner).
+    var onRemoteText: (String?) -> Void = { _ in }
+
     var isEnabled: Bool {
         didSet {
             guard isEnabled != oldValue else { return }
             lastShared = nil
             lastEcho = nil
             pendingRemote = nil
+            remoteText = nil
             lastSeenChangeCount = nil   // turned on again: offer the current pasteboard
             updatePolling()
             if isEnabled { poll() }
@@ -97,10 +117,12 @@ final class ClipboardBridge {
     private var pollTask: Task<Void, Never>?
 
     /// `pollInterval` nil: no timer (tests call `poll()`).
-    init(pasteboard: any ClipboardPasteboard, isEnabled: Bool, pollInterval: Duration? = .milliseconds(500)) {
+    init(pasteboard: any ClipboardPasteboard, isEnabled: Bool, pollInterval: Duration? = .milliseconds(500),
+         mode: Mode = .automatic) {
         self.pasteboard = pasteboard
         self.isEnabled = isEnabled
-        self.pollInterval = pollInterval
+        self.pollInterval = mode == .automatic ? pollInterval : nil
+        self.mode = mode
     }
 
     /// First frame: the current pasteboard is offered if the window is key.
@@ -131,7 +153,7 @@ final class ClipboardBridge {
 
     /// Sends the local text if the pasteboard changed since the last look.
     func poll() {
-        guard isEnabled, isRunning, isKey else { return }
+        guard mode == .automatic, isEnabled, isRunning, isKey else { return }
         let count = pasteboard.changeCount
         guard count != lastSeenChangeCount else { return }
         lastSeenChangeCount = count
@@ -143,6 +165,21 @@ final class ClipboardBridge {
         lastShared = text
         lastEcho = nil
         send(text)
+    }
+
+    /// Explicit mode: text the user handed over (Paste), sent while sharing is on and the session runs.
+    /// Returns whether it went out.
+    @discardableResult
+    func offer(_ text: String) -> Bool {
+        guard isEnabled, isRunning, !text.isEmpty else { return false }
+        guard text.utf8.count <= ServerMessageDecoder.maxCutTextLength else {
+            onTooLarge()
+            return false
+        }
+        lastShared = text
+        lastEcho = nil
+        send(text)
+        return true
     }
 
     /// What became of `send(text)` (RFBKit's answer).
@@ -160,6 +197,10 @@ final class ClipboardBridge {
     func receive(_ text: String) {
         guard isEnabled else { return }
         let text = Self.sanitized(text)
+        if mode == .explicit {
+            remoteText = text   // offered, never written without a tap
+            return
+        }
         guard isRunning, isKey else {
             pendingRemote = (text, pasteboard.changeCount)
             return
