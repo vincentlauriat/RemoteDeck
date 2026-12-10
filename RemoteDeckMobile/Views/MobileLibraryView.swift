@@ -115,7 +115,7 @@ struct MobileLibraryView: View {
             if LibraryDemo.opensEditor { openEditor(for: machines.sorted { $0.name < $1.name }.first) }
             if LibraryDemo.opensDiscovery { openDiscovery() }
             if LibraryDemo.showsSync { showsSettings = true }
-            if !demoSessionOpened, supportsMultipleWindows, LibraryDemo.opensSessions {
+            if !demoSessionOpened, opensSessionWindows, LibraryDemo.opensSessions {
                 demoSessionOpened = true
                 for name in Array(Set(LibraryDemo.sessionMachineNames)).sorted().prefix(2) {
                     if let machine = machines.first(where: { $0.name == name }) { connect(machine) }
@@ -262,11 +262,15 @@ struct MobileLibraryView: View {
         openEditor(for: nil, discovered: found)
     }
 
+    private var opensSessionWindows: Bool {
+        MobileSessionWindow.opensWindows(supportsMultipleWindows: supportsMultipleWindows)
+    }
+
     /// An SSH machine opens its terminal full screen (T10.4), the other kinds their remote screen (T10.5).
     /// The session starts (or the running one is kept) once, here, before its screen shows.
     private func connect(_ machine: Machine) {
         guard machine.canConnect else { return }
-        if supportsMultipleWindows {
+        if opensSessionWindows {
             // The session starts (or the running one is kept) here; its window only shows it, and
             // opening the same id again brings that window forward.
             let started = machine.kindValue == .ssh

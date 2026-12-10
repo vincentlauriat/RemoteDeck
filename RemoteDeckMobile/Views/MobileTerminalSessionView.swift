@@ -379,6 +379,8 @@ private struct SessionSheets: ViewModifier {
                         FileTransferSheet(model: transfer, machineName: terminal.target.name,
                                           onEnd: { terminal.endFileTransfer() })
                             .presentationDetents([.medium, .large])
+                            // Opaque, like the screen session's sheet: glass is unreadable over a dark terminal.
+                            .presentationBackground(Color(uiColor: .systemBackground))
                     }
                 }
             }

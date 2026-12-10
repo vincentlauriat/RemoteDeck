@@ -86,6 +86,8 @@ struct MobileScreenSessionView: View {
         .sheet(isPresented: Binding(get: { session.publicAddressConsent != nil }, set: { _ in })) {
             publicAddressSheet
                 .presentationDetents([.medium])
+                // Opaque: a half-height sheet is glass, unreadable over a black remote screen (T10.9).
+                .presentationBackground(Color(uiColor: .systemBackground))
                 .interactiveDismissDisabled()
         }
     }

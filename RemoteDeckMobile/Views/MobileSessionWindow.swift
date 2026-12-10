@@ -10,6 +10,14 @@ struct MobileSessionWindow: View {
     static let id = "session"
     static let libraryID = "library"
 
+    /// Sessions get their own window on iPad only. `supportsMultipleWindows` is not enough: the iPhone Duo
+    /// reports it too (seen on the device, iOS 27), and there a session stays full screen so that a fold,
+    /// the tabletop and the tent keep it (T10.7).
+    static func opensWindows(supportsMultipleWindows: Bool,
+                             idiom: UIUserInterfaceIdiom = UIDevice.current.userInterfaceIdiom) -> Bool {
+        supportsMultipleWindows && idiom == .pad
+    }
+
     @Environment(SessionManager.self) private var sessions
     @Environment(AppSettings.self) private var settings
     @Environment(\.dismissWindow) private var dismissWindow
@@ -80,5 +88,21 @@ struct MobileSessionWindow: View {
         closing = true
         if let machineID { sessions.close(machineID) }
         dismissWindow()
+    }
+}
+
+/// The session scene's root: a session window on iPad, the library on iPhone and the Duo, which happens
+/// only when iOS restores a session scene saved by an earlier build.
+struct SessionSceneRoot<Library: View>: View {
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
+    let machineID: UUID?
+    @ViewBuilder let library: () -> Library
+
+    var body: some View {
+        if MobileSessionWindow.opensWindows(supportsMultipleWindows: supportsMultipleWindows) {
+            MobileSessionWindow(machineID: machineID)
+        } else {
+            library()
+        }
     }
 }
