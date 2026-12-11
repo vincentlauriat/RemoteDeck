@@ -34,7 +34,10 @@ struct MobileLibraryView: View {
     @State private var openScreen: OpenScreen?
     /// `-LibraryDemo ssh | session | public`: its session opens once (a full-screen cover may run
     /// `onAppear` again).
-    @State private var demoSessionOpened = false
+    /// Once per app, not per view: on the Duo iOS may restore an old session scene beside the library
+    /// scene, and both show this view (T10.9). The onboarding and the demo sessions must not run twice.
+    @MainActor private static var demoSessionOpened = false
+    @MainActor private static var onboardingOffered = false
 
     var body: some View {
         NavigationSplitView {
@@ -106,7 +109,8 @@ struct MobileLibraryView: View {
         }
         .onChange(of: notificationRouter.pending, initial: true) { openFromNotification() }
         .onAppear {
-            if onboarding == nil {
+            if onboarding == nil, !Self.onboardingOffered {
+                Self.onboardingOffered = true
                 onboarding = app.onboardingLaunch.makeModel(settings: settings,
                                                             authorizer: app.notificationAuthorizer)
                 presentedOnboarding = onboarding
@@ -115,15 +119,15 @@ struct MobileLibraryView: View {
             if LibraryDemo.opensEditor { openEditor(for: machines.sorted { $0.name < $1.name }.first) }
             if LibraryDemo.opensDiscovery { openDiscovery() }
             if LibraryDemo.showsSync { showsSettings = true }
-            if !demoSessionOpened, opensSessionWindows, LibraryDemo.opensSessions {
-                demoSessionOpened = true
+            if !Self.demoSessionOpened, opensSessionWindows, LibraryDemo.opensSessions {
+                Self.demoSessionOpened = true
                 for name in Array(Set(LibraryDemo.sessionMachineNames)).sorted().prefix(2) {
                     if let machine = machines.first(where: { $0.name == name }) { connect(machine) }
                 }
             }
-            if !demoSessionOpened, let name = demoSessionMachineName,
+            if !Self.demoSessionOpened, let name = demoSessionMachineName,
                let machine = machines.first(where: { $0.name == name }) {
-                demoSessionOpened = true
+                Self.demoSessionOpened = true
                 connect(machine)
             }
             #endif

@@ -394,7 +394,7 @@ struct MobileScreenSessionView: View {
                 .foregroundStyle(.orange)
             Text(settings.t("public_sheet_body", session.publicAddressConsent ?? session.target.host))
                 .fixedSize(horizontal: false, vertical: true)
-            Text(settings.t("public_sheet_note_device"))
+            Text(settings.t("public_sheet_note"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             HStack {
