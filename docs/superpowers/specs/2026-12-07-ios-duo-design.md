@@ -251,6 +251,13 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
 - iPad (T10.8): Connect starts the session, then `openWindow(id: "session", value: machineID)`;
   `MobileSessionWindow` shows only a session already in `SessionManager` (a restored window finds none and
   closes); Disconnect, the window's close control or ⌘W end it. Each window gets the `ModelContainer` itself.
+  Windows are iPad-only (`MobileSessionWindow.opensWindows`: `supportsMultipleWindows` and the `.pad`
+  idiom): the iPhone Duo reports `supportsMultipleWindows` too (iOS 27, seen on the device, T10.9), and a
+  session scene iOS restores there shows the library (`SessionSceneRoot`).
+- Forms on iOS (T10.9): a text field sits in a `LabeledContent` row (`formRowLabel`), so its label stays
+  once the field is filled; the local device is "this device" on iOS (`AppSettings` swaps the Mac's
+  wording), the remote Mac keeps its name. Half-height sheets over a session are opaque (glass was
+  unreadable over a black remote screen).
 - Sessions live in `SessionManager`, never in a view: a fold/unfold only re-lays out the same
   `FramebufferUIView` / `TerminalUIView` (the terminal resizes its grid: one `resize` to the shell).
 
