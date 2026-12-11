@@ -40,22 +40,32 @@ struct RemoteDeckMobileApp: App {
 
     var body: some Scene {
         WindowGroup(id: MobileSessionWindow.libraryID) {
-            shared(MobileLibraryView(model: library, app: app))
-                .onChange(of: settings.onboardingCompleted) { _, done in
-                    if done { lifecycle.reachabilityMayStart() }
-                }
+            shared(libraryContent)
         }
-        // On the library scene, the one every device has: `scenePhase` is the app's aggregate phase.
-        .onChange(of: scenePhase, initial: true) { _, phase in
-            switch phase {
-            case .active: lifecycle.phaseChanged(.active)
-            case .background: lifecycle.phaseChanged(.background)
-            default: lifecycle.phaseChanged(.inactive)
-            }
-        }
+        .onChange(of: scenePhase, initial: true) { _, phase in phaseChanged(phase) }
         // iPad (T10.8): one session per window, opened by the library's Connect with the machine's id.
+        // iPhone and the Duo never open it, but may restore one saved by an older build: there it shows the
+        // library.
         WindowGroup(id: MobileSessionWindow.id, for: UUID.self) { $machineID in
-            shared(MobileSessionWindow(machineID: machineID))
+            shared(SessionSceneRoot(machineID: machineID) { libraryContent })
+        }
+        // On both scenes: `scenePhase` is the app's aggregate phase and `ForegroundLifecycle` ignores a
+        // repeated phase, so whichever scene a device restores, the lifecycle runs (T10.6).
+        .onChange(of: scenePhase, initial: true) { _, phase in phaseChanged(phase) }
+    }
+
+    private var libraryContent: some View {
+        MobileLibraryView(model: library, app: app)
+            .onChange(of: settings.onboardingCompleted) { _, done in
+                if done { lifecycle.reachabilityMayStart() }
+            }
+    }
+
+    private func phaseChanged(_ phase: ScenePhase) {
+        switch phase {
+        case .active: lifecycle.phaseChanged(.active)
+        case .background: lifecycle.phaseChanged(.background)
+        default: lifecycle.phaseChanged(.inactive)
         }
     }
 

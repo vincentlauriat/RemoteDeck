@@ -323,6 +323,12 @@ final class AppSettings {
 
     func t(_ key: String) -> String {
         let lang = effectiveLang
+        #if !os(macOS)
+        // iOS (T10.9): a text about the device the app runs on has a `_ios` variant ("this device").
+        if let variant = Strings.table[lang]?[key + "_ios"] ?? Strings.table["en"]?[key + "_ios"] {
+            return variant
+        }
+        #endif
         return Strings.table[lang]?[key]
             ?? Strings.table["en"]?[key]
             ?? key

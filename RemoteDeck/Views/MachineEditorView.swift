@@ -36,6 +36,7 @@ struct MachineEditorView: View {
 
                     field(.name) {
                         TextField(settings.t("field_name"), text: $model.name)
+                            .formRowLabel(settings.t("field_name"))
                     }
                     field(.host) {
                         // SF Mono for the value only: the label keeps the body font.
@@ -44,6 +45,7 @@ struct MachineEditorView: View {
                         }
                         .font(.system(size: 12, design: .monospaced))
                         .autocorrectionDisabled()
+                        .formRowLabel(settings.t("field_host"))
                         #if os(macOS)
                         // iOS has no `~/.ssh` folder to import from (AppFlow › iOS: keys come from Files).
                         if model.kind == .ssh {
@@ -68,12 +70,14 @@ struct MachineEditorView: View {
                             Text(settings.t("field_port")).font(.body)
                         }
                         .font(.system(size: 12, design: .monospaced))
+                        .formRowLabel(settings.t("field_port"))
                     }
                     if model.showsUsername {
                         field(.username) {
                             TextField(settings.t("field_username"), text: $model.username,
                                       prompt: model.requiresUsername ? nil : Text(settings.t("optional_placeholder")))
                                 .autocorrectionDisabled()
+                                .formRowLabel(settings.t("field_username"))
                         }
                     }
                     if model.kind == .ssh {
@@ -84,6 +88,7 @@ struct MachineEditorView: View {
                             SecureField(settings.t("field_password"), text: $model.password,
                                         prompt: model.passwordIsOptional ? Text(settings.t("optional_placeholder")) : nil)
                                 .onChange(of: model.password) { model.clearPasswordError() }
+                                .formRowLabel(settings.t("field_password"))
                             if let failure = model.passwordFailure {
                                 errorText(failure.error.passwordMessage(deleting: failure.deleting, settings.t))
                             } else if let error = model.passwordReadError {
@@ -123,6 +128,7 @@ struct MachineEditorView: View {
                     if model.groupChoice == .new {
                         field(.groupName) {
                             TextField(settings.t("field_new_group_name"), text: $model.newGroupName)
+                                .formRowLabel(settings.t("field_new_group_name"))
                         }
                     }
                     Toggle(settings.t("field_favorite"), isOn: $model.isFavorite)
