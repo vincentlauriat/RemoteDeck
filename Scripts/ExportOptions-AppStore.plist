@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- iOS App Store Connect export (T10.10): Xcode signs with "Apple Distribution" and the App Store
+         profile Scripts/asc_profile.py provides for fr.vincentlauriat.remotedeck (iCloud, push, keychain group), push and the iCloud
+         container environment become Production. release-ios.sh uploads the .ipa afterwards, so the
+         export itself stays local and can be checked first. -->
+    <key>method</key>
+    <string>app-store-connect</string>
+    <key>destination</key>
+    <string>export</string>
+    <key>teamID</key>
+    <string>KFLACS69T9</string>
+    <key>signingStyle</key>
+    <string>manual</string>
+    <!-- signingCertificate (SHA-1) and provisioningProfiles are filled in by release-ios.sh. -->
+    <key>iCloudContainerEnvironment</key>
+    <string>Production</string>
+    <key>uploadSymbols</key>
+    <true/>
+    <key>manageAppVersionAndBuildNumber</key>
+    <false/>
+</dict>
+</plist>

@@ -276,6 +276,12 @@ half-open on a table, a tiny laptop (remote screen on top, keyboard and trackpad
 - `Scripts/release-ios.sh`: `xcodebuild archive` (Release, generic iOS), export with an App Store Connect
   method, upload (`xcrun altool --upload-app` or `-exportArchive` with `destination upload`), using the
   App Store Connect API key the Mac pipeline already uses. Internal TestFlight needs no review.
+  Built (T10.10): `ITSAppUsesNonExemptEncryption` = NO (Vincent, 2026-12-12; to revisit for the App
+  Store listing). The export signs manually with an IOS_APP_STORE profile that `Scripts/asc_profile.py`
+  reuses through the API: the script cannot reach the Xcode account, the API key (Developer role) is
+  refused cloud-managed certificates and profile creation (403), so the profile is made once on
+  developer.apple.com. `release-ios.sh` refuses to upload unless the .ipa has the bundle id, version,
+  build, the encryption key, production push and iCloud, no `get-task-allow` and an App Store profile.
 
 ## Testing
 
