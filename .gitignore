@@ -54,3 +54,4 @@ Packages/RFBKit/Tests/RFBKitTests/Captures/**/*.png
 
 # Throwaway spikes (scratch packages, deleted after their report)
 Spikes/
+__pycache__/
